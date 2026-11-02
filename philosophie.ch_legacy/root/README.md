@@ -13,7 +13,11 @@ A single cron job (`run-backup.sh`) runs at midnight UTC and orchestrates:
 
 1. **dump-assets-db.sh**: rsyncs Rails assets and dumps the database from the Docker container into a local backup directory. Exits non-zero if either dump fails.
 2. **trigger-backup.sh**: uploads DB dumps to a dated remote directory (`db/YYYY-MM-DD/`), syncs assets to a separate remote directory (`assets/`), then prunes old snapshots according to the retention policy.
-3. **run-backup.sh**: runs both scripts, logs the result to `rootcron.log`, and sends an email alert on failure.
+3. **run-backup.sh**: runs both scripts, logs the result to `rootcron.log`, and sends an email alert on failure. After a successful backup it runs `dump-dev-db.sh`, which alerts separately and never marks the backup as failed.
+
+## Developer copy
+
+`dump-dev-db.sh` gives developers who must not see credentials (interns, for example) a database they can load with `dip pull-data`. It restores the full dump in a throwaway container, removes credentials with `dev-db-scrub.sql`, and writes a data-only dump plus the Rails assets to a separate directory that only one group can read. Every user in the copy gets the same dev password; its hash lives in `.backup.env`, generated in the portal with `Devise::Encryptor.digest(Alchemy::User, "<password>")` in a Rails console.
 
 ## Retention policy
 

@@ -14,10 +14,19 @@ else
     exit 1
 fi
 
+# The developer copy never marks the backup as failed; it alerts on its own.
+if /root/dump-dev-db.sh; then
+    echo "$(date) Successful developer dump" >> "${LOGFILE}"
+else
+    echo "$(date) FAILED developer dump" >> "${LOGFILE}"
+    echo "Developer dump failed at $(date). The backup itself succeeded. Check ${LOGFILE} on the portal server." \
+        | mail -s "ALERT: Portal developer dump failed" ${ALERT_RECIPIENTS}
+fi
+
 # Weekly summary on Sundays
 day_of_week=$(date +%u)
 if [ "${day_of_week}" -eq 7 ]; then
-    summary=$(tail -7 "${LOGFILE}")
-    printf 'Weekly Backup Summary (Portal)\n\nLast 7 entries:\n%s\n' "${summary}" \
+    summary=$(tail -14 "${LOGFILE}")
+    printf 'Weekly Backup Summary (Portal)\n\nLast 14 entries:\n%s\n' "${summary}" \
         | mail -s "Weekly backup summary: Portal" ${ALERT_RECIPIENTS}
 fi
