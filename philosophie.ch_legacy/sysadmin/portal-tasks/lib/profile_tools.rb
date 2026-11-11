@@ -799,6 +799,7 @@ def build_error_profile_data(user, error_message, error_trace = "")
     _member_subcategory: "",
     _status_wrt_association: "",
     membership_wanted: "",
+    _paid: "",
     id: user&.id || "",
     famous: "",
     _role_wrt_portal: "",

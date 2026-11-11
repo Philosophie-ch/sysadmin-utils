@@ -214,6 +214,7 @@ def build_profile_report_row(user, user_articles_map, result_order)
     _member_subcategory: "",
     _status_wrt_association: "",
     membership_wanted: user.profile.membership_wanted,
+    _paid: "",
     id: user.id,
     famous: user.profile.famous,
     _role_wrt_portal: "",
