@@ -649,7 +649,7 @@ def main(csv_file, log_level = 'info')
           codes_to_remove = existing_codes - desired_codes
 
           codes_to_remove.each { |code| page.page_languages.where(language_code: code).destroy_all }
-          codes_to_add.each { |code| PageLanguage.create!(page: page, language_code: code) }
+          codes_to_add.each { |code| page.page_languages.build(page: page, language_code: code) }
         end
 
         page.save!

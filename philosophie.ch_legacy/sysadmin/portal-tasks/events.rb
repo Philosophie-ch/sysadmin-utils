@@ -119,16 +119,15 @@ def event_speakers_to_string(event)
 end
 
 
-# Saves the event. Old events can have a title longer than the limit the model has today. When that is the only
-# problem and the title is not being changed, the validation is skipped so the rest of the update still goes through.
+# Saves the event. The title length limit of the model applies to the portal form only: when a too long title is
+# the only problem, the validation is skipped so the row still goes through.
 def save_event!(event)
   return event.save! if event.valid?
 
-  only_old_long_title = event.errors.keys == [:title] &&
-                        event.errors.details[:title].all? { |detail| detail[:error] == :too_long } &&
-                        !event.title_changed?
+  only_long_title = event.errors.keys == [:title] &&
+                    event.errors.details[:title].all? { |detail| detail[:error] == :too_long }
 
-  only_old_long_title ? event.save!(validate: false) : event.save!
+  only_long_title ? event.save!(validate: false) : event.save!
 end
 
 
