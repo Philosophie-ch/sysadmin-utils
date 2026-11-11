@@ -41,8 +41,9 @@ def main(log_level = 'info')
   topic_ids = Topic.pluck(:id)
   side_column_block_ids = SideColumnBlock.pluck(:id)
   note_ids = Note.pluck(:id)
+  publication_ids = Publication.pluck(:id)
 
-  max_length = [page_ids.length, user_ids.length, event_ids.length, topic_ids.length, side_column_block_ids.length, note_ids.length].max
+  max_length = [page_ids.length, user_ids.length, event_ids.length, topic_ids.length, side_column_block_ids.length, note_ids.length, publication_ids.length].max
 
   page_ids.fill("", page_ids.length...max_length)
   user_ids.fill("", user_ids.length...max_length)
@@ -50,6 +51,7 @@ def main(log_level = 'info')
   topic_ids.fill("", topic_ids.length...max_length)
   side_column_block_ids.fill("", side_column_block_ids.length...max_length)
   note_ids.fill("", note_ids.length...max_length)
+  publication_ids.fill("", publication_ids.length...max_length)
 
   page_ids.each_with_index do |page_id, index|
     report << {
@@ -59,6 +61,7 @@ def main(log_level = 'info')
       topic_id: topic_ids[index],
       side_column_block_id: side_column_block_ids[index],
       note_id: note_ids[index],
+      publication_id: publication_ids[index],
     }
   end
 
