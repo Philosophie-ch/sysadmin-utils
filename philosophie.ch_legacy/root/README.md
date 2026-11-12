@@ -19,6 +19,10 @@ A single cron job (`run-backup.sh`) runs at midnight UTC and orchestrates:
 
 `dump-dev-db.sh` gives developers who must not see credentials (interns, for example) a database they can load with `dip pull-data`. It restores the full dump in a throwaway container, removes credentials with `dev-db-scrub.sql`, and writes a data-only dump plus the Rails assets to a separate directory that only one group can read. Every user in the copy gets the same dev password; its hash lives in `.backup.env`, generated in the portal with `Devise::Encryptor.digest(Alchemy::User, "<password>")` in a Rails console.
 
+## Manual snapshots
+
+`snapshot.sh` takes an on-demand copy in the same format as the nightly dumps, for example before a risky bulk change, into its own timestamped (and optionally labelled) directory under `MANUAL_SNAPSHOT_DIR`. It never touches the nightly backup, uploads nothing and prunes nothing: delete old snapshots by hand. Everything is owned by the sysadmin user, so no root is needed to read, move or delete them. By default only the database is dumped; `--assets` adds the Rails assets, hardlinking files unchanged since the last nightly copy so they take no extra space. See `snapshot.sh --help` for usage.
+
 ## Retention policy
 
 - 1 snapshot per day for the past 7 days
