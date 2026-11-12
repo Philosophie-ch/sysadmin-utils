@@ -1,4 +1,5 @@
 require 'csv'
+require_relative 'utils'
 
 module ExportUtils
 
@@ -26,12 +27,12 @@ module ExportUtils
     "portal-tasks-reports/#{timestamp}_#{entity_name}_export.csv"
   end
 
-  # Progress tracking for large exports
+  # Progress tracking for large exports: call once per row, with the running count.
+  # Prints to the terminal through Progress (lib/utils.rb), one tracker per entity name and total.
   def self.log_progress(current, total, entity_name)
-    if current % 100 == 0
-      percent = (current.to_f / total * 100).round(2)
-      Rails.logger.info("Exported #{current}/#{total} #{entity_name} (#{percent}%)")
-    end
+    @progress ||= {}
+    progress = (@progress[[entity_name, total]] ||= Progress.new(entity_name, total))
+    progress.tick
   end
 
   # Parse IDs from file - one ID per line

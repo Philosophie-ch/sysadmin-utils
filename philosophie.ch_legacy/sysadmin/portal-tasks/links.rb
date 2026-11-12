@@ -58,6 +58,8 @@ def main(log_level = 'info')
       "error_trace"
     ]
 
+    progress = Progress.new("links", pages_total)
+
     pages.each do |page|
       Rails.logger.info("Processing page '#{page.urlname}'")
 
@@ -85,6 +87,7 @@ def main(log_level = 'info')
 
         Rails.logger.info("Processed page '#{page.urlname}', #{count} of #{pages_total}")
         count += 1
+        progress.tick("success")
 
       rescue => e
         Rails.logger.error("Error processing page '#{page.urlname}': #{e.class}; #{e.message}; BACKTRACE: #{e.backtrace.join(" ::: ")}")
@@ -102,9 +105,12 @@ def main(log_level = 'info')
         ]
         Rails.logger.info("Processed page '#{page.urlname}', #{count} of #{pages_total}")
         count += 1
+        progress.tick("error", "page '#{page.urlname}': #{e.class}: #{e.message}")
       end
 
     end
+
+    progress.finish
   end
 
 end

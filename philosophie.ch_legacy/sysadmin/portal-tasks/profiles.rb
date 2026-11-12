@@ -48,8 +48,9 @@ def main(csv_file, log_level = 'info')
   # MAIN
   ############
 
+  progress = Progress.new("profiles", total_lines)
+
   csv_data.each do |row|
-    puts "\n"
     Rails.logger.info("Processing row #{processed_lines + 1}... of #{total_lines}")
 
     subreport = {
@@ -722,9 +723,12 @@ def main(csv_file, log_level = 'info')
       report << subreport
       Rails.logger.info("Processed user '#{login.blank? ? id : login}'. Processed lines so far: #{processed_lines + 1}")
       processed_lines += 1
+      progress.tick(subreport[:status], subreport[:error_message])
     end
 
   end
+
+  progress.finish
 
 
   ############

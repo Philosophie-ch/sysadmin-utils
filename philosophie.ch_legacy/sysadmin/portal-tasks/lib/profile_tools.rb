@@ -482,7 +482,8 @@ end
 
 # Institutional affiliation tools
 
-INSTITUTIONAL_AFFILIATIONS = Profile::AFFILIATIONS
+# 'Other' is not in Profile::AFFILIATIONS, but the portal profile form saves it when the user picks "Other".
+INSTITUTIONAL_AFFILIATIONS = Profile::AFFILIATIONS + ["Other"]
 
 INSTITUTIONAL_AFFILIATIONS_MAP = INSTITUTIONAL_AFFILIATIONS.each_with_object({}) do |ia, hash|
   hash[ia.to_s.strip.downcase] = ia

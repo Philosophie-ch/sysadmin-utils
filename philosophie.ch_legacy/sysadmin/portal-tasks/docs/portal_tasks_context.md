@@ -451,8 +451,11 @@ rescue => e
 end
 ```
 
+### Terminal progress (required in every row-looping script)
+Whoever runs a script must see live progress on the terminal. Use the `Progress` class in `lib/utils.rb` (create it before the loop, `tick` once per row with the row's status, `finish` after the loop); export and swap scripts get it through `ExportUtils.log_progress`. It prints to stdout because in the portal prod container `Rails.logger` writes to the log file, not the terminal. Never remove progress output when refactoring a script.
+
 ### Logging Levels
-Scripts support configurable logging via command-line argument:
+`Rails.logger` output goes to the portal's log file in prod. Scripts support configurable logging via command-line argument:
 ```bash
 ruby pages.rb pages.csv debug   # Verbose debugging
 ruby pages.rb pages.csv info    # Normal operation (default)
