@@ -80,6 +80,8 @@ def main(csv_file, log_level = 'info')
   # MAIN
   ############
 
+  progress = Progress.new(TABLE_NAME, total_lines)
+
   csv_data.each do |row|
     Rails.logger.info("Processing row #{processed_lines + 1} of #{total_lines}")
 
@@ -317,9 +319,12 @@ def main(csv_file, log_level = 'info')
       report << subreport
       Rails.logger.info("Processing #{ENTITY_NAME}: Done!. Processed lines so far: #{processed_lines + 1} of #{total_lines}")
       processed_lines += 1
+      progress.tick(subreport[:status], subreport[:error_message])
     end
 
   end
+
+  progress.finish
 
 
   ############

@@ -1,6 +1,7 @@
 require 'csv'
 require 'date'
 require 'fileutils'
+require_relative 'lib/utils' # for Progress; this script defines its own generate_csv_report below
 
 ActiveRecord::Base.logger.level = Logger::WARN
 
@@ -136,6 +137,7 @@ end
 ############
 
 report = []
+progress = Progress.new("events", CSV.read("portal-tasks/events.csv", col_sep: ',', headers: true).size)
 CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
 
   subreport = {
@@ -417,8 +419,10 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
 
   ensure
     report << subreport
+    progress.tick(subreport[:status], subreport[:error_message])
   end
 
 end
 
+progress.finish
 generate_csv_report(report)

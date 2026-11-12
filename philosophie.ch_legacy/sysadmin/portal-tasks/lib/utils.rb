@@ -6,6 +6,100 @@ SUPPORTED_ASSET_TYPES = ["audio_block", "video_block", "picture_block", "pdf_blo
 SUPPORTED_LANGUAGE_CODES = ["en-UK", "it", "fr", "de", "en"]
 
 
+# Live progress on the terminal for scripts that loop over rows.
+# Writes to stdout directly: in the portal prod env Rails.logger goes to the log file.
+# Prints about every sqrt(total) rows (so the number of lines grows slowly with the CSV size),
+# plus the first and the last row. Error rows are printed as they happen, up to MAX_PRINTED_ERRORS.
+class Progress
+  MAX_PRINTED_ERRORS = 10
+  MAX_ERROR_LENGTH = 150
+  MIN_DONE_FOR_ETA = 0.02
+
+  def initialize(name, total)
+    $stdout.sync = true
+    @name = name
+    @total = total
+    @done = 0
+    @counts = Hash.new(0)
+    @printed_errors = 0
+    @started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    @step = Progress.step_for(total)
+    say("starting #{total} rows, progress every #{@step}")
+  end
+
+  def self.step_for(total)
+    step = Math.sqrt(total).round
+    step = (step / 5.0).round * 5 if step > 20
+    [step, 1].max
+  end
+
+  # status: the row's status ('success', 'partial success', 'error', 'unhandled error', ...).
+  # Without a status (row not finished yet when ticking), only rows done and time are shown.
+  def tick(status = nil, error_message = nil)
+    @done += 1
+    unless status.nil?
+      status = status.to_s
+      kind = status.include?('error') ? 'error' : (status.include?('partial') ? 'partial' : 'ok')
+      @counts[kind] += 1
+      print_error(status, error_message) if kind == 'error'
+    end
+    say(progress_line) if @done == 1 || @done == @total || (@done % @step).zero?
+  end
+
+  def finish
+    say(["finished #{@done}/#{@total} rows", counts_text, "took #{format_duration(elapsed)}"].compact.join(' | '))
+  end
+
+  private
+
+  def print_error(status, error_message)
+    @printed_errors += 1
+    if @printed_errors <= MAX_PRINTED_ERRORS
+      message = error_message.to_s.gsub(/\s+/, ' ').strip
+      message = "#{message[0, MAX_ERROR_LENGTH]}..." if message.length > MAX_ERROR_LENGTH
+      say("row #{@done}: #{status}: #{message}")
+    elsif @printed_errors == MAX_PRINTED_ERRORS + 1
+      say("more errors not printed, see the report")
+    end
+  end
+
+  def progress_line
+    percent = @total.zero? ? 100 : (@done * 100 / @total)
+    line = ["#{@done}/#{@total} (#{percent}%)", counts_text, "#{format_duration(elapsed)} elapsed"].compact.join(' | ')
+    remaining = @total - @done
+    if remaining > 0 && @done >= @total * MIN_DONE_FOR_ETA
+      line += ", ~#{format_duration(elapsed / @done * remaining)} left"
+    end
+    line
+  end
+
+  def counts_text
+    return nil if @counts.empty?
+    parts = ["ok #{@counts['ok']}"]
+    parts << "partial #{@counts['partial']}" if @counts['partial'] > 0
+    parts << "error #{@counts['error']}"
+    parts.join(', ')
+  end
+
+  def elapsed
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - @started_at
+  end
+
+  def format_duration(seconds)
+    seconds = seconds.round
+    hours, rest = seconds.divmod(3600)
+    minutes, secs = rest.divmod(60)
+    return "#{hours}h#{minutes}m" if hours > 0
+    return "#{minutes}m#{secs}s" if minutes > 0
+    "#{secs}s"
+  end
+
+  def say(text)
+    puts "[#{@name}] #{text}"
+  end
+end
+
+
 def generate_csv_report(report, models_affected)
   return if report.empty?
   headers = report.first.keys
