@@ -1304,9 +1304,8 @@ def get_article_metadata_element(aside_column)
 end
 
 
-def set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_asset_full_url, doi)
+def set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_asset_full_url)
   # pure_html_asset_full_url and pure_pdf_asset_full_url are meant to be full URLs
-  # doi is EssenceText
   # how_to_cite is EssenceRichtext
 
   report = {
@@ -1359,8 +1358,6 @@ def set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_a
 
     article_metadata.update!(public: true)
 
-    article_metadata.contents.find_by(name: "doi").essence.update!({body: doi})
-
     article_metadata.contents.find_by(name: "how_to_cite").essence.update!({body: how_to_cite})
 
     article_metadata.contents.find_by(name: "pure_html_url").essence.update!({body: pure_html_asset_full_url})
@@ -1390,10 +1387,6 @@ def set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_a
 
     return report
   end
-end
-
-def get_doi(article_metadata_element)
-  article_metadata_element.contents.find_by(name: "doi").essence.body
 end
 
 def get_how_to_cite(article_metadata_element)
@@ -1990,18 +1983,15 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     pure_links_base_url = "https://assets.philosophie.ch/dialectica/"
 
     if article_metadata_element.nil?
-      doi = ''
       how_to_cite = ''
       pure_html_asset = ''
       pure_pdf_asset = ''
     else
-      doi = get_doi(article_metadata_element)
       how_to_cite = get_how_to_cite(article_metadata_element)
       pure_html_asset = get_pure_html_asset(article_metadata_element, pure_links_base_url)
       pure_pdf_asset = get_pure_pdf_asset(article_metadata_element, pure_links_base_url)
     end
   else
-    doi = ''
     how_to_cite = ''
     pure_html_asset = ''
     pure_pdf_asset = ''
@@ -2038,7 +2028,7 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     how_to_cite: how_to_cite,
     pure_html_asset: pure_html_asset,
     pure_pdf_asset: pure_pdf_asset,
-    doi: doi,
+    doi: page.doi || '',
     side_column_blocks: side_column_blocks,
     created_at: get_created_at(page),
     presented_entity_type: page.presented_entity_type || '',

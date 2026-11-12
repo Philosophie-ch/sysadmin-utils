@@ -242,6 +242,7 @@ def main(csv_file, log_level = 'info')
       end
 
       doi = subreport[:doi].strip
+      doi = nil if doi.blank?
 
       side_column_blocks_str = subreport[:side_column_blocks].to_s.strip
 
@@ -463,18 +464,15 @@ def main(csv_file, log_level = 'info')
           aside_column = get_aside_column(page)
           article_metadata_element = get_article_metadata_element(aside_column)
           if article_metadata_element.nil?
-            old_doi = ''
             old_how_to_cite = ''
             old_pure_html_asset = ''
             old_pure_pdf_asset = ''
           else
-            old_doi = get_doi(article_metadata_element)
             old_how_to_cite = get_how_to_cite(article_metadata_element)
             old_pure_html_asset = get_pure_html_asset(article_metadata_element, pure_links_base_url)
             old_pure_pdf_asset = get_pure_pdf_asset(article_metadata_element, pure_links_base_url)
           end
         else
-          old_doi = ''
           old_how_to_cite = ''
           old_pure_html_asset = ''
           old_pure_pdf_asset = ''
@@ -504,7 +502,7 @@ def main(csv_file, log_level = 'info')
           how_to_cite: old_how_to_cite,
           pure_html_asset: old_pure_html_asset,
           pure_pdf_asset: old_pure_pdf_asset,
-          doi: old_doi,
+          doi: page.doi || '',
           _has_doi: subreport[:_has_doi],
           side_column_blocks: old_side_column_blocks,
           created_at: subreport[:created_at],
@@ -575,6 +573,7 @@ def main(csv_file, log_level = 'info')
         page.name = name
         page.title = title
         page.bibkey = bibkey
+        page.doi = doi
         page.hidden = hidden
         page.presented_entity_type = presented_entity_type
         page.presented_entity_identifier = presentation_of
@@ -1017,9 +1016,9 @@ def main(csv_file, log_level = 'info')
 
         # Article metadata (aside_column) - ONLY for article page layout
         if page.page_layout == "article"
-          if !how_to_cite.blank? || !pure_html_asset_full_url.blank? || !pure_pdf_asset_full_url.blank? || !doi.blank?
+          if !how_to_cite.blank? || !pure_html_asset_full_url.blank? || !pure_pdf_asset_full_url.blank?
 
-            set_article_metadata_report = set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_asset_full_url, doi)
+            set_article_metadata_report = set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_asset_full_url)
 
             if set_article_metadata_report[:status] != 'success'
               subreport[:_request] += " PARTIAL"
@@ -1037,12 +1036,10 @@ def main(csv_file, log_level = 'info')
             new_how_to_cite = get_how_to_cite(new_metadata_element)
             new_pure_html_asset = get_pure_html_asset(new_metadata_element, pure_links_base_url)
             new_pure_pdf_asset = get_pure_pdf_asset(new_metadata_element, pure_links_base_url)
-            new_doi = get_doi(new_metadata_element)
 
             subreport[:how_to_cite] = new_how_to_cite
             subreport[:pure_html_asset] = new_pure_html_asset
             subreport[:pure_pdf_asset] = new_pure_pdf_asset
-            subreport[:doi] = new_doi
           end
         end
 
@@ -1061,8 +1058,9 @@ def main(csv_file, log_level = 'info')
 
         subreport[:side_column_blocks] = get_side_column_block_keys(page)
 
-        # Read bibkey from page
+        # Read bibkey and doi from page
         subreport[:bibkey] = page.bibkey || ''
+        subreport[:doi] = page.doi || ''
 
 
         # Handle asset tasks
