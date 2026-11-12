@@ -75,6 +75,7 @@ Environment config: `.env` and `.env.example` in `sysadmin/` — contains `SERVE
 |--------|---------|
 | `trigger-backup.sh` | Trigger server-side backup |
 | `dump-assets-db.sh` | Dump assets database |
+| `snapshot.sh` | On-demand timestamped snapshot, same format as the nightly dump (see the "Portal Server Backup" README) |
 | `setup.sh` | One-time server setup |
 
 Config: `.backup.env` and `.backup.env.example`.
