@@ -226,23 +226,9 @@ def main(csv_file, log_level = 'info')
       # Metadata block
       bibkey = subreport[:bibkey].strip
       bibkey = nil if bibkey.blank?
-      how_to_cite = subreport[:how_to_cite].strip
 
+      # how_to_cite, pure_html_asset and pure_pdf_asset are read-only
       pure_links_base_url = "https://assets.philosophie.ch/dialectica/"
-
-      pure_html_asset = subreport[:pure_html_asset].strip
-      if pure_html_asset.blank?
-        pure_html_asset_full_url = ""
-      else
-        pure_html_asset_full_url = pure_links_base_url + pure_html_asset
-      end
-
-      pure_pdf_asset = subreport[:pure_pdf_asset].strip
-      if pure_pdf_asset.blank?
-        pure_pdf_asset_full_url = ""
-      else
-        pure_pdf_asset_full_url = pure_links_base_url + pure_pdf_asset
-      end
 
       doi = subreport[:doi].strip
       doi = nil if doi.blank?
@@ -309,11 +295,7 @@ def main(csv_file, log_level = 'info')
 
       # new asset system
       intro_image_asset = subreport[:intro_image_asset].strip
-      audio_block_assets = subreport[:audio_assets].strip
-      video_block_assets = subreport[:video_assets].strip
-      pdf_block_assets = subreport[:pdf_assets].strip
-      picture_block_assets = subreport[:picture_assets].strip
-      text_and_picture_assets = subreport[:text_and_picture_assets].strip
+      # the other media columns are read-only (see MEDIA_COLUMN_ELEMENTS)
 
       topics_discipline = subreport[:topics_discipline].strip
       topics_focus = subreport[:topics_focus].strip
@@ -462,24 +444,9 @@ def main(csv_file, log_level = 'info')
         old_further_references_asset_url = all_references_urls[:further_references_url] ? all_references_urls[:further_references_url].gsub(references_base_url, '') : ''
         old_ref_bib_keys = get_references_bib_keys(page)
 
-        # Read article_metadata (aside_column) - ONLY for article page layout
-        if page.page_layout == "article"
-          aside_column = get_aside_column(page)
-          article_metadata_element = get_article_metadata_element(aside_column)
-          if article_metadata_element.nil?
-            old_how_to_cite = ''
-            old_pure_html_asset = ''
-            old_pure_pdf_asset = ''
-          else
-            old_how_to_cite = get_how_to_cite(article_metadata_element)
-            old_pure_html_asset = get_pure_html_asset(article_metadata_element, pure_links_base_url)
-            old_pure_pdf_asset = get_pure_pdf_asset(article_metadata_element, pure_links_base_url)
-          end
-        else
-          old_how_to_cite = ''
-          old_pure_html_asset = ''
-          old_pure_pdf_asset = ''
-        end
+        old_how_to_cite = get_page_how_to_cite(page)
+        old_pure_html_asset = get_pure_asset_from_column(page.pure_html_url, pure_links_base_url)
+        old_pure_pdf_asset = get_pure_asset_from_column(page.pure_pdf_url, pure_links_base_url)
 
         old_side_column_blocks = get_side_column_block_keys(page)
 
@@ -544,11 +511,7 @@ def main(csv_file, log_level = 'info')
 
           intro_image_asset: subreport[:intro_image_asset],
           _intro_image_caption: subreport[:_intro_image_caption],
-          audio_assets: subreport[:audio_assets],
-          video_assets: subreport[:video_assets],
-          pdf_assets: subreport[:pdf_assets],
-          picture_assets: subreport[:picture_assets],
-          text_and_picture_assets: subreport[:text_and_picture_assets],
+          **get_media_columns(page),
 
           embed_blocks: subreport[:embed_blocks],
           attachment_links_portal: get_attachment_links_portal(page, all_attachments_with_pages),
@@ -581,8 +544,8 @@ def main(csv_file, log_level = 'info')
         page.presented_entity_type = presented_entity_type
         page.presented_entity_identifier = presentation_of
 
-        if req == "UPDATE"
-          # Handle moving pages across trees
+        # Handle moving pages across trees: only when the sheet's language differs from the page's
+        if req == "UPDATE" && language_code.to_s.strip.downcase != page.language_code.to_s.strip.downcase
           alchemy_language_code = ''
           alchemy_country_code = ''
           if language_code.include?('-')
@@ -622,7 +585,11 @@ def main(csv_file, log_level = 'info')
 
         page.urlname = urlname
         page.page_layout = page_layout
-        page.created_at = parse_created_at(created_at) unless created_at.blank?
+        # The sheet holds only the date: write it only when the date changes, to keep the time of day
+        if created_at.present?
+          new_created_at = parse_created_at(created_at)
+          page.created_at = new_created_at if new_created_at != page.created_at&.to_date
+        end
 
 
         tag_columns = {
@@ -655,7 +622,6 @@ def main(csv_file, log_level = 'info')
         end
 
         page.save!
-        page.publish!
 
 
         # Elements need to be set after page creation, in case of POST
@@ -667,7 +633,6 @@ def main(csv_file, log_level = 'info')
         end
 
         page.save!
-        page.publish!
 
       end
 
@@ -901,6 +866,9 @@ def main(csv_file, log_level = 'info')
         language_code: page.language_code,
         urlname: page.urlname,
         link: page_link,
+        how_to_cite: get_page_how_to_cite(page),
+        pure_html_asset: get_pure_asset_from_column(page.pure_html_url, pure_links_base_url),
+        pure_pdf_asset: get_pure_asset_from_column(page.pure_pdf_url, pure_links_base_url),
         created_at: get_created_at(page),
         presented_entity_type: page.presented_entity_type || '',
         presentation_of: page.presented_entity_identifier || '',
@@ -927,11 +895,7 @@ def main(csv_file, log_level = 'info')
         anon: get_anon(page),
 
         intro_image_asset: get_asset_names(page, "intro", ELEMENT_NAME_AND_URL_FIELD_MAP[:"intro"]),
-        audio_assets: get_asset_names(page, "audio_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"audio_block"]),
-        video_assets: get_asset_names(page, "video_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"video_block"]),
-        pdf_assets: get_asset_names(page, "pdf_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"pdf_block"]),
-        picture_assets: get_asset_names(page, "picture_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"picture_block"]),
-        text_and_picture_assets: get_asset_names(page, "text_and_picture", ELEMENT_NAME_AND_URL_FIELD_MAP[:"text_and_picture"]),
+        **get_media_columns(page),
 
         embed_blocks: has_embed_blocks(page),
         attachment_links_portal: get_attachment_links_portal(page, all_attachments_with_pages),
@@ -967,8 +931,8 @@ def main(csv_file, log_level = 'info')
           subreport[:_request] += " PARTIAL"
           subreport[:status] = 'partial success'
           subreport[:error_message] = update_authors_report[:error_message]
-          subreport[:error_message] += ". Page saved, but update_assigned_authors failed! Stopping...\n"
-          subreport[:error_trace] = update_authors_report[:error_trace] + "\n"
+          subreport[:error_message] += ". Page saved, but update_assigned_authors failed! Stopping... --- "
+          subreport[:error_trace] = update_authors_report[:error_trace] + " --- "
           next
         end
         subreport[:assigned_authors] = get_assigned_authors(page)
@@ -992,8 +956,8 @@ def main(csv_file, log_level = 'info')
           subreport[:_request] += " PARTIAL"
           subreport[:status] = 'partial success'
           subreport[:error_message] += update_references_report[:error_message]
-          subreport[:error_message] += ". Page saved, but set_references_bib_keys failed! Stopping...\n"
-          subreport[:error_trace] += update_references_report[:error_trace] + "\n"
+          subreport[:error_message] += ". Page saved, but set_references_bib_keys failed! Stopping... --- "
+          subreport[:error_trace] += update_references_report[:error_trace] + " --- "
         end
         subreport[:ref_bib_keys] = get_references_bib_keys(page)
 
@@ -1006,8 +970,8 @@ def main(csv_file, log_level = 'info')
           subreport[:_request] += " PARTIAL"
           subreport[:status] = 'partial success'
           subreport[:error_message] += update_topics_report[:error_message]
-          subreport[:error_message] += ". Page saved, but set_topics failed! Stopping...\n"
-          subreport[:error_trace] += update_topics_report[:error_trace] + "\n"
+          subreport[:error_message] += ". Page saved, but set_topics failed! Stopping... --- "
+          subreport[:error_trace] += update_topics_report[:error_trace] + " --- "
         end
 
         new_topics_hashmap = get_topics(page)
@@ -1017,46 +981,15 @@ def main(csv_file, log_level = 'info')
         subreport[:topics_structural] = new_topics_hashmap[:structural]
 
 
-        # Article metadata (aside_column) - ONLY for article page layout
-        if page.page_layout == "article"
-          if !how_to_cite.blank? || !pure_html_asset_full_url.blank? || !pure_pdf_asset_full_url.blank?
+        # Side column blocks: blank removes the page's links to its blocks (the blocks themselves stay)
+        set_scb_report = set_side_column_block_keys(page, side_column_blocks_str)
 
-            set_article_metadata_report = set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_asset_full_url)
-
-            if set_article_metadata_report[:status] != 'success'
-              subreport[:_request] += " PARTIAL"
-              subreport[:status] = 'partial success'
-              subreport[:error_message] += set_article_metadata_report[:error_message]
-              subreport[:error_message] += ". Page saved, but set_article_metadata failed! Stopping...\n"
-              subreport[:error_trace] += set_article_metadata_report[:error_trace] + "\n"
-            end
-          end
-
-          # Read back article metadata after POST/UPDATE
-          new_aside_column = get_aside_column(page)
-          new_metadata_element = get_article_metadata_element(new_aside_column)
-          if new_metadata_element.present?
-            new_how_to_cite = get_how_to_cite(new_metadata_element)
-            new_pure_html_asset = get_pure_html_asset(new_metadata_element, pure_links_base_url)
-            new_pure_pdf_asset = get_pure_pdf_asset(new_metadata_element, pure_links_base_url)
-
-            subreport[:how_to_cite] = new_how_to_cite
-            subreport[:pure_html_asset] = new_pure_html_asset
-            subreport[:pure_pdf_asset] = new_pure_pdf_asset
-          end
-        end
-
-        # Side column blocks
-        if !side_column_blocks_str.blank?
-          set_scb_report = set_side_column_block_keys(page, side_column_blocks_str)
-
-          if set_scb_report[:status] != 'success'
-            subreport[:_request] += " PARTIAL"
-            subreport[:status] = 'partial success'
-            subreport[:error_message] += set_scb_report[:error_message]
-            subreport[:error_message] += ". Page saved, but set_side_column_block_keys failed! Stopping...\n"
-            subreport[:error_trace] += set_scb_report[:error_trace] + "\n"
-          end
+        if set_scb_report[:status] != 'success'
+          subreport[:_request] += " PARTIAL"
+          subreport[:status] = 'partial success'
+          subreport[:error_message] += set_scb_report[:error_message]
+          subreport[:error_message] += ". Page saved, but set_side_column_block_keys failed! Stopping... --- "
+          subreport[:error_trace] += set_scb_report[:error_trace] + " --- "
         end
 
         subreport[:side_column_blocks] = get_side_column_block_keys(page)
@@ -1066,50 +999,29 @@ def main(csv_file, log_level = 'info')
         subreport[:doi] = page.doi || ''
 
 
-        # Handle asset tasks
-        unprocessed_asset_urls = {
-          "intro": intro_image_asset,
-          "audio_block": audio_block_assets,
-          "video_block": video_block_assets,
-          "pdf_block": pdf_block_assets,
-          "picture_block": picture_block_assets,
-          "text_and_picture": text_and_picture_assets,
-        }
+        # Handle asset tasks: only the intro image is written; the other media columns are read-only
+        set_asset_result = set_asset_blocks(page, intro_image_asset, "intro", ELEMENT_NAME_AND_URL_FIELD_MAP[:"intro"])
 
-        ELEMENT_NAME_AND_URL_FIELD_MAP.each do |element_name, url_field_name|
-
-          if ELEMENTS_TO_SKIP_ON_SET.include?(element_name.to_s)
-            next
-          end
-
-          set_asset_result = set_asset_blocks(page, unprocessed_asset_urls[element_name], "#{element_name}", url_field_name)
-
-          if set_asset_result[:status] != 'success'
-            Rails.logger.error("Error while processing page '#{page_identifier}': #{set_asset_result[:error_message]}")
-            Rails.logger.error("Unprocessed asset urls for '#{element_name}' were: #{unprocessed_asset_urls[element_name]}")
-            subreport[:_request] += " PARTIAL"
-            subreport[:status] = 'partial success'
-            subreport[:error_message] += " --- #{element_name}: {{ #{set_asset_result[:error_message]} }}"
-            subreport[:error_trace] += set_asset_result[:error_trace] + " --- "
-          end
+        if set_asset_result[:status] != 'success'
+          Rails.logger.error("Error while processing page '#{page_identifier}': #{set_asset_result[:error_message]}")
+          Rails.logger.error("Unprocessed asset urls for 'intro' were: #{intro_image_asset}")
+          subreport[:_request] += " PARTIAL"
+          subreport[:status] = 'partial success'
+          subreport[:error_message] += " --- intro: {{ #{set_asset_result[:error_message]} }}"
+          subreport[:error_trace] += set_asset_result[:error_trace] + " --- "
         end
 
         subreport[:intro_image_asset] = get_asset_names(page, 'intro', ELEMENT_NAME_AND_URL_FIELD_MAP[:'intro'])
-        subreport[:audio_assets] = get_asset_names(page, 'audio_block', ELEMENT_NAME_AND_URL_FIELD_MAP[:'audio_block'])
-        subreport[:video_assets] = get_asset_names(page, 'video_block', ELEMENT_NAME_AND_URL_FIELD_MAP[:'video_block'])
-        subreport[:pdf_assets] = get_asset_names(page, 'pdf_block', ELEMENT_NAME_AND_URL_FIELD_MAP[:'pdf_block'])
-        subreport[:picture_assets] = get_asset_names(page, 'picture_block', ELEMENT_NAME_AND_URL_FIELD_MAP[:'picture_block'])
-        subreport[:text_and_picture_assets] = get_asset_names(page, 'text_and_picture', ELEMENT_NAME_AND_URL_FIELD_MAP[:'text_and_picture'])
+        subreport.merge!(get_media_columns(page))
 
 
         # Saving
         page.save!
-        page.publish!
 
-        # Published
-        if published
+        # Published: only act when the sheet differs from the page (publish! of a never-published article is its first publication)
+        if published && !page.public?
           page.publish!
-        else
+        elsif !published && page.public?
           unpublish_report = unpublish_page(page)
           if unpublish_report[:status] != 'success'
             subreport[:_request] = "#{req} PARTIAL"
