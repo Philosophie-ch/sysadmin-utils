@@ -140,6 +140,60 @@ def get_asset_names(page, element_name, url_field_name)
 
 end
 
+# The media columns are read-only: UPDATE and POST ignore them, the report shows what the page displays.
+# Article and info pages with a page body are rendered from its document; other pages from the old elements.
+MEDIA_COLUMN_ELEMENTS = {
+  audio_assets: "audio_block",
+  video_assets: "video_block",
+  pdf_assets: "pdf_block",
+  picture_assets: "picture_block",
+  text_and_picture_assets: "text_and_picture",
+}
+
+# text_and_picture has no node of its own in the document: its picture becomes an image node (picture_assets)
+MEDIA_COLUMN_BODY_NODES = {
+  audio_assets: "audio",
+  video_assets: "video",
+  pdf_assets: "pdf",
+  picture_assets: "image",
+}
+
+def rendered_from_body?(page)
+  %w[article info].include?(page.page_layout) && page.page_body&.html.present?
+end
+
+# Asset names of the document's nodes of one type, in page order, in the same format as get_asset_names
+def get_body_asset_names(page, node_type)
+  urls = []
+  collect = lambda do |node|
+    case node
+    when Hash
+      if node['type'] == node_type
+        attrs = node['attrs'] || {}
+        urls << (attrs['asset_url'].presence || attrs['external_url'].presence || "empty")
+      end
+      collect.call(node['content']) if node['content']
+    when Array
+      node.each { |child| collect.call(child) }
+    end
+  end
+  collect.call(page.page_body.document)
+  unprocess_asset_urls(urls)
+end
+
+def get_media_columns(page)
+  from_body = rendered_from_body?(page)
+  MEDIA_COLUMN_ELEMENTS.map do |column, element_name|
+    value = if from_body
+      MEDIA_COLUMN_BODY_NODES[column] ? get_body_asset_names(page, MEDIA_COLUMN_BODY_NODES[column]) : ""
+    else
+      get_asset_names(page, element_name, ELEMENT_NAME_AND_URL_FIELD_MAP[element_name.to_sym])
+    end
+    [column, value]
+  end.to_h
+end
+
+
 class AssetBlocksAndUrlsMismatch < StandardError; end
 
 def _set_asset_blocks(page, asset_urls, element_name, url_field_name)
@@ -178,7 +232,6 @@ def _set_asset_blocks(page, asset_urls, element_name, url_field_name)
     end
 
     page.save!
-    page.publish!
 
     return 'success'
 end
@@ -340,7 +393,6 @@ def update_intro_image_portal(page, image_file_name)
         Rails.logger.info("Updating intro block image...")
         content = element.contents.find { |content| content.essence.is_a?(Alchemy::EssencePicture) }
         content.essence.update(picture: new_picture)
-        page.publish!
         result[:status] = 'success'
         Rails.logger.info("Intro block image updated successfully")
         return result
@@ -406,8 +458,6 @@ def transfer_intro_image(page)
       Alchemy::EssencePicture.where(picture_id: picture_id).update_all(picture_id: nil)
       picture.destroy!
 
-      page.publish!
-
       report[:status] = 'success'
     ensure
       result.cleanup!
@@ -435,7 +485,6 @@ def optimize_page_images_to_webp(page)
   report = { status: 'not started', error_message: '', error_trace: '', changes_made: '' }
   changes = []
   errors = []
-  page_modified = false
 
   IMAGE_ELEMENT_TYPES.each do |element_name|
     url_field_name = "picture_asset_url"
@@ -494,7 +543,6 @@ def optimize_page_images_to_webp(page)
           if webp_check[:status] == 'success'
             url_content.essence.update!(body: webp_full_url)
             changes << "#{element_name}[#{block.id}]: #{original_relative_path} => #{webp_full_url} (webp already existed, reused)"
-            page_modified = true
             next
           else
             errors << "#{element_name}[#{block.id}]: download failed and no existing .webp at #{webp_relative_path}"
@@ -518,7 +566,6 @@ def optimize_page_images_to_webp(page)
             rename_target = "TO-DELETE-#{original_filename}"
             FilebrowserClient.rename(original_relative_path, rename_target)
             changes << "#{element_name}[#{block.id}]: #{original_relative_path} => #{webp_full_url} (compression failed, webp already existed, original renamed to #{rename_target})"
-            page_modified = true
             next
           else
             errors << "#{element_name}[#{block.id}]: compression failed (#{comp_err.class} :: #{comp_err.message}) and no existing .webp at #{webp_relative_path}"
@@ -546,7 +593,6 @@ def optimize_page_images_to_webp(page)
         FilebrowserClient.rename(original_relative_path, rename_target)
 
         changes << "#{element_name}[#{block.id}]: #{original_relative_path} => #{uploaded_path} (original renamed to #{rename_target})"
-        page_modified = true
 
       rescue => e
         errors << "#{element_name}[#{block.id}]: #{e.class} :: #{e.message}"
@@ -554,15 +600,6 @@ def optimize_page_images_to_webp(page)
         compression_result&.cleanup!
         FileUtils.rm_rf(tmpdir) if tmpdir && Dir.exist?(tmpdir)
       end
-    end
-  end
-
-  # Publish page if any changes were made
-  if page_modified
-    begin
-      page.publish!
-    rescue => e
-      errors << "page.publish! failed: #{e.class} :: #{e.message}"
     end
   end
 
@@ -808,8 +845,17 @@ def update_assigned_authors(page, authors_str)
     end
 
     # Use new AlchemyPageAuthor system for all page types
-    page.authors = profiles.uniq.compact
+    unique_profiles = profiles.uniq.compact
+    page.authors = unique_profiles
     page.save!
+
+    # New join rows get position 0: store the sheet order (0-based, as the portal does)
+    page_authors = page.page_authors.reload
+    unique_profiles.each_with_index do |profile, index|
+      page_author = page_authors.find { |pa| pa.profile_id == profile.id }
+      page_author.update_column(:position, index) if page_author && page_author.position != index
+    end
+    page.authors.reset
 
     Rails.logger.debug("\tAssigned authors updated successfully")
     result[:status] = 'success'
@@ -1198,7 +1244,6 @@ def dltc_set_embed_block(page, content)
   embed_block.contents.first.essence.update({source: content})
 
   page.save!
-  page.publish!
 
 end
 
@@ -1231,7 +1276,6 @@ def set_references_block(page, references_url, further_references_url)
   references_block.content_by_name("further_references_asset_url").essence.update!({body: further_references_url})
 
   page.save!
-  page.publish!
 
 end
 
@@ -1373,7 +1417,6 @@ def set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_a
 
     # Save everything
     page.save!
-    page.publish!
 
     report[:status] = 'success'
 
@@ -1401,6 +1444,21 @@ end
 def get_pure_pdf_asset(article_metadata_element, pure_links_base_url)
   full_url = article_metadata_element.contents.find_by(name: "pure_pdf_url").essence.body
   return  full_url&.start_with?(pure_links_base_url) ? full_url.gsub(pure_links_base_url, "") : full_url
+end
+
+# how_to_cite is read-only: old article_metadata element value if any, else ''
+def get_page_how_to_cite(page)
+  return '' unless page.page_layout == "article"
+  article_metadata_element = get_article_metadata_element(get_aside_column(page))
+  article_metadata_element.nil? ? '' : get_how_to_cite(article_metadata_element).to_s
+rescue MoreThanOneAsideColumnError
+  ''  # deprecated column: a messy aside column must not fail the row
+end
+
+# PURE links are read-only page columns (pure_html_url, pure_pdf_url): show them without the base URL
+def get_pure_asset_from_column(full_url, pure_links_base_url)
+  full_url = full_url.to_s
+  full_url.start_with?(pure_links_base_url) ? full_url.delete_prefix(pure_links_base_url) : full_url
 end
 
 def get_metadata_json(article_metadata_element)
@@ -1806,7 +1864,6 @@ def generate_dltc_issue_toc(page)
     aside_column.nested_elements = aside_column.nested_elements.reorder("position ASC")
     aside_column.save!
     page.reload
-    page.publish!
 
     report[:status] = 'success'
     report[:changes_made] = "Generated TOC: #{articles.size} articles for vol #{volume} issue #{issue_num}"
@@ -1844,10 +1901,9 @@ def create_pdf_block(page)
       essence: new_essence_text
     )
 
-    # Save and publish
+    # Save
     pdf_block.save!
     page.save!
-    page.publish!
 
     # Return success
     report[:status] = 'success'
@@ -1975,27 +2031,11 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
   references_asset_url = all_references_urls[:references_url] ? all_references_urls[:references_url].gsub(references_base_url, '') : ''
   further_references_asset_url = all_references_urls[:further_references_url] ? all_references_urls[:further_references_url].gsub(references_base_url, '') : ''
 
-  # Get article metadata (if article layout)
-  if page.page_layout == "article"
-    aside_column = get_aside_column(page)
-    article_metadata_element = get_article_metadata_element(aside_column)
-
-    pure_links_base_url = "https://assets.philosophie.ch/dialectica/"
-
-    if article_metadata_element.nil?
-      how_to_cite = ''
-      pure_html_asset = ''
-      pure_pdf_asset = ''
-    else
-      how_to_cite = get_how_to_cite(article_metadata_element)
-      pure_html_asset = get_pure_html_asset(article_metadata_element, pure_links_base_url)
-      pure_pdf_asset = get_pure_pdf_asset(article_metadata_element, pure_links_base_url)
-    end
-  else
-    how_to_cite = ''
-    pure_html_asset = ''
-    pure_pdf_asset = ''
-  end
+  # Article metadata (read-only)
+  pure_links_base_url = "https://assets.philosophie.ch/dialectica/"
+  how_to_cite = get_page_how_to_cite(page)
+  pure_html_asset = get_pure_asset_from_column(page.pure_html_url, pure_links_base_url)
+  pure_pdf_asset = get_pure_asset_from_column(page.pure_pdf_url, pure_links_base_url)
 
   # Get side column blocks (all page layouts)
   side_column_blocks = get_side_column_block_keys(page)
@@ -2060,11 +2100,7 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     anon: get_anon(page),
 
     intro_image_asset: intro_image_asset,
-    audio_assets: get_asset_names(page, "audio_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"audio_block"]),
-    video_assets: get_asset_names(page, "video_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"video_block"]),
-    pdf_assets: get_asset_names(page, "pdf_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"pdf_block"]),
-    picture_assets: get_asset_names(page, "picture_block", ELEMENT_NAME_AND_URL_FIELD_MAP[:"picture_block"]),
-    text_and_picture_assets: get_asset_names(page, "text_and_picture", ELEMENT_NAME_AND_URL_FIELD_MAP[:"text_and_picture"]),
+    **get_media_columns(page),
 
     embed_blocks: has_embed_blocks(page),
     attachment_links_portal: get_attachment_links_portal(page, all_attachments_with_pages),
