@@ -100,6 +100,25 @@ class Progress
 end
 
 
+# Pre-check for every script: stops the whole run before any row is touched when a non-blank id
+# appears on more than one row (e.g. a copied row with its id left in would overwrite the same
+# record again and again). ids: the id values in row order; blank ones (e.g. POST rows) are ignored.
+def abort_on_duplicate_ids!(ids)
+  rows_by_id = Hash.new { |hash, key| hash[key] = [] }
+  ids.each_with_index do |id, index|
+    value = id.to_s.strip
+    rows_by_id[value] << index + 1 unless value.empty?
+  end
+
+  duplicates = rows_by_id.select { |_, rows| rows.size > 1 }
+  return if duplicates.empty?
+
+  puts "ABORTED: these ids appear on more than one row. Nothing was changed. Fix the CSV and run again."
+  duplicates.each { |id, rows| puts "  id #{id}: data rows #{rows.join(', ')} (header not counted)" }
+  exit 1
+end
+
+
 def generate_csv_report(report, models_affected)
   return if report.empty?
   headers = report.first.keys

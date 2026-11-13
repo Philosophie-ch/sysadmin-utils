@@ -16,6 +16,7 @@ def export_page_topics(csv_file, log_level = 'info')
 
   rows = ExportUtils.read_input_rows(csv_file)
   ids = rows.map { |row| ExportUtils.parse_row_id(row['id']) }
+  abort_on_duplicate_ids!(ids)
   pages = Alchemy::Page.where(id: ids.compact.uniq).index_by(&:id)
 
   report = rows.each_with_index.map do |row, index|

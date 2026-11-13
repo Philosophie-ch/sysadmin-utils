@@ -85,6 +85,8 @@ module ExportUtils
   def self.validate_and_fetch_ordered(model_class, ids)
     return nil if ids.nil? || ids.empty?
 
+    abort_on_duplicate_ids!(ids)
+
     Rails.logger.info("Validating #{ids.length} IDs...")
 
     # Fetch all records at once
