@@ -8,23 +8,28 @@ SUPPORTED_LANGUAGE_CODES = ["en-UK", "it", "fr", "de", "en"]
 
 # Live progress on the terminal for scripts that loop over rows.
 # Writes to stdout directly: in the portal prod env Rails.logger goes to the log file.
-# Prints about every sqrt(total) rows (so the number of lines grows slowly with the CSV size),
+# Prints a line as soon as the script is loaded (this file is required at the top of every script),
+# then about every sqrt(total) rows (so the number of lines grows slowly with the CSV size),
 # plus the first and the last row. Error rows are printed as they happen, up to MAX_PRINTED_ERRORS.
+# Elapsed time counts from the script start (setup included); time left uses the loop's speed only.
 class Progress
   MAX_PRINTED_ERRORS = 10
   MAX_ERROR_LENGTH = 150
   MIN_DONE_FOR_ETA = 0.02
+  SCRIPT_STARTED_AT = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  $stdout.sync = true
+  puts "[#{File.basename($PROGRAM_NAME)}] started, setting up..."
 
   def initialize(name, total)
-    $stdout.sync = true
     @name = name
     @total = total
     @done = 0
     @counts = Hash.new(0)
     @printed_errors = 0
-    @started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    @loop_started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     @step = Progress.step_for(total)
-    say("starting #{total} rows, progress every #{@step}")
+    say("setup took #{format_duration(@loop_started_at - SCRIPT_STARTED_AT)}; starting #{total} rows, progress every #{@step}")
   end
 
   def self.step_for(total)
@@ -68,7 +73,7 @@ class Progress
     line = ["#{@done}/#{@total} (#{percent}%)", counts_text, "#{format_duration(elapsed)} elapsed"].compact.join(' | ')
     remaining = @total - @done
     if remaining > 0 && @done >= @total * MIN_DONE_FOR_ETA
-      line += ", ~#{format_duration(elapsed / @done * remaining)} left"
+      line += ", ~#{format_duration(loop_elapsed / @done * remaining)} left"
     end
     line
   end
@@ -81,8 +86,14 @@ class Progress
     parts.join(', ')
   end
 
+  # since the script started (setup included)
   def elapsed
-    Process.clock_gettime(Process::CLOCK_MONOTONIC) - @started_at
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - SCRIPT_STARTED_AT
+  end
+
+  # since the loop started (for the time-left estimate)
+  def loop_elapsed
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - @loop_started_at
   end
 
   def format_duration(seconds)
