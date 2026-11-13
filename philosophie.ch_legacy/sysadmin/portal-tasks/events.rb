@@ -120,6 +120,22 @@ def event_speakers_to_string(event)
 end
 
 
+# The region as the portal spells it ('online' -> 'Online'); casing in the sheet does not matter.
+def canonical_region(value)
+  value = value.to_s.strip
+  Event::REGIONS.find { |region| region.casecmp?(value) } || value
+end
+
+
+# Link of the page an event belongs to as an event node (new editor); blank for a standalone event.
+def event_node_page_url(event)
+  return '' if event.page_id.blank?
+  return "page #{event.page_id}" if event.page.nil?
+
+  "https://www.philosophie.ch/#{event.page.language_code}/#{event.page.urlname}"
+end
+
+
 # Saves the event. The title length limit of the model applies to the portal form only: when a too long title is
 # the only problem, the validation is skipped so the row still goes through.
 def save_event!(event)
@@ -144,6 +160,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
 
   subreport = {
     _request: row["_request"] || '',
+    _sort: row["_sort"] || '',
     id: row["id"] || '',
     dates: row["dates"] || '',
     profile_slug: row["profile_slug"] || '',
@@ -154,11 +171,14 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     _url: row["_url"] || '',
     recurrent: row["recurrent"] || '',
     _to_do_for_us: row["_to_do_for_us"] || '',
+    event_node_page: row["event_node_page"] || '',
 
     status: '',
     changes_made: '',
     error_message: '',
     error_trace: '',
+    original_order: '',
+    result_order: '',
   }
 
 
@@ -172,6 +192,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
 
     if req.nil? || req.empty? || req.strip == ''
       subreport[:status] = ''
+      next
     else
       unless supported_requests.include?(req)
         subreport[:status] = 'error'
@@ -180,6 +201,8 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
         next
       end
     end
+
+    subreport[:region] = canonical_region(subreport[:region])
 
     # Dates are required to create/update, and used for the fallback lookup (no id) otherwise
     dates = []
@@ -292,7 +315,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
           next
         end
 
-        retrieved_profile_slug = event.profile.slug
+        retrieved_profile_slug = event.profile&.slug.to_s
 
         if subreport[:profile_slug] != retrieved_profile_slug
           subreport[:status] = 'error'
@@ -308,6 +331,16 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
       subreport[:status] = 'error'
       subreport[:error_message] = "Request not supported: #{req}. Skipping..."
       subreport[:error_trace] = "Main::Setup"
+      next
+    end
+
+    # Events anchored to a page come from an event node in its body: the page is their source. Changing or
+    # deleting them here would show on the agenda only, and the next save of the page would undo it.
+    if (req == 'UPDATE' || req == 'DELETE') && event.page_id.present?
+      subreport[:event_node_page] = event_node_page_url(event)
+      subreport[:status] = 'error'
+      subreport[:error_message] = "Event belongs to the page #{event_node_page_url(event)}: edit or delete it on that page. Skipping..."
+      subreport[:error_trace] = "Main::Setup::page-anchored"
       next
     end
 
@@ -330,9 +363,10 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     if req == 'UPDATE' || req == 'GET'
       old_event = {
         _request: subreport[:_request],
+        _sort: subreport[:_sort],
         id: event.id,
         dates: event_dates_to_string(event),
-        profile_slug: event.profile.slug,
+        profile_slug: event.profile&.slug.to_s,
         title: event.title,
         region: event.region,
         speakers: event_speakers_to_string(event),
@@ -340,6 +374,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
         _url: subreport[:_url],
         recurrent: subreport[:recurrent],
         _to_do_for_us: subreport[:_to_do_for_us],
+        event_node_page: event_node_page_url(event),
 
         status: subreport[:status],
         changes_made: subreport[:changes_made],
@@ -390,19 +425,20 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     subreport.merge!({
       id: event.id,
       dates: event_dates_to_string(event),
-      profile_slug: event.profile.slug,
+      profile_slug: event.profile&.slug.to_s,
       title: event.title,
       region: event.region,
       speakers: event_speakers_to_string(event),
       link: event.link,
       _url: "https://www.philosophie.ch#{event.link}",
       recurrent: "#{event.recurrent}".upcase,
+      event_node_page: event_node_page_url(event),
     })
 
     if req == 'UPDATE' || req == 'GET'
       changes = []
       subreport.each do |key, value|
-        if old_event[key] != value && key != :changes_made && key != :status && key != :error_message && key != :error_trace && key != :_request
+        if old_event[key] != value && key != :changes_made && key != :status && key != :error_message && key != :error_trace && key != :_request && key != :original_order && key != :result_order
           unless old_event[key].to_s.empty? && value.to_s.empty?
             changes << "#{key}: {{ #{old_event[key]} }} => {{ #{value} }}"
           end
@@ -427,4 +463,22 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
 end
 
 progress.finish
+
+report.each_with_index do |subreport, index|
+  subreport[:original_order] = index + 1
+end
+
+status_ordering = {
+  'success' => 1,
+  'error' => 2,
+  'unhandled error' => 3,
+}
+
+report.sort_by! { |subreport| status_ordering[subreport[:status]] || 9999 }
+report.each_with_index do |subreport, index|
+  subreport[:result_order] = index + 1
+end
+
+report.sort_by! { |subreport| subreport[:original_order] }
+
 generate_csv_report(report)
