@@ -37,6 +37,7 @@ def main(csv_file, log_level = 'info')
 
   csv_data = CSV.read(csv_file, col_sep: ',', headers: true)
   total_lines = csv_data.size
+  abort_on_duplicate_ids!(csv_data.map { |row| row['id'] })
 
 
   ############

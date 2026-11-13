@@ -58,6 +58,7 @@ def main(csv_file, log_level = 'info')
 
   csv_data = read_csv_file(csv_file)
   total_lines = csv_data.size
+  abort_on_duplicate_ids!(csv_data.map { |row| row['id'] })
 
   key_references = translation_group_key_references  # found once, for the renames
 

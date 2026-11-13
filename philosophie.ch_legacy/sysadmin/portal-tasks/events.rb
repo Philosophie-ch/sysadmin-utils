@@ -137,7 +137,9 @@ end
 ############
 
 report = []
-progress = Progress.new("events", CSV.read("portal-tasks/events.csv", col_sep: ',', headers: true).size)
+events_rows = CSV.read("portal-tasks/events.csv", col_sep: ',', headers: true)
+abort_on_duplicate_ids!(events_rows.map { |row| row["id"] })
+progress = Progress.new("events", events_rows.size)
 CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
 
   subreport = {

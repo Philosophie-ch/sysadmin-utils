@@ -454,6 +454,9 @@ end
 ### Terminal progress (required in every row-looping script)
 Whoever runs a script must see live progress on the terminal. Use the `Progress` class in `lib/utils.rb` (create it before the loop, `tick` once per row with the row's status, `finish` after the loop); export and swap scripts get it through `ExportUtils.log_progress`. It prints to stdout because in the portal prod container `Rails.logger` writes to the log file, not the terminal. Never remove progress output when refactoring a script.
 
+### Duplicate id pre-check (required in every script)
+Before any row is touched, every script passes its ids to `abort_on_duplicate_ids!` (`lib/utils.rb`; export and swap scripts get it through `ExportUtils.validate_and_fetch_ordered`). If a non-blank id appears on more than one row, the whole run stops and changes nothing. Why: a copied row with its id left in makes UPDATE overwrite the same record once per row (this renamed two profiles five times over and moved their page links along).
+
 ### Logging Levels
 `Rails.logger` output goes to the portal's log file in prod. Scripts support configurable logging via command-line argument:
 ```bash
