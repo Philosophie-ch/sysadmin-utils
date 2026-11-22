@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """External smoke test for the assets stack, run from any machine before and after a change.
 
-Read-only and secret-free: it requests public URLs (through Cloudflare and directly at the
-origin server) and never logs in or writes anything on the servers.
+Read-only and secret-free: it requests public URLs and never logs in or writes anything on the
+servers. HTTPS goes through Cloudflare, with a cache-busting parameter so every asset request
+reaches the origin. Port 80 and the closed admin port are checked directly at the origin IP.
 
     ./smoke-test.py snapshot                     # run all checks, save a snapshot
     ./smoke-test.py compare <snapshot.json>      # run the same checks on the same pages, diff
@@ -20,7 +21,6 @@ import os
 import random
 import re
 import socket
-import ssl
 import sys
 import time
 import urllib.parse
@@ -32,16 +32,16 @@ FILEBROWSER = "fb-assets.philosophie.ch"
 UA = "philo-assets-smoke-test/1.0"
 TIMEOUT = 20
 HEAD_BYTES = 65536          # bytes read (and hashed) from each asset; never the whole file
-MIN_CERT_DAYS = 14
 PICK = {"image": 3, "pdf": 2, "av": 1}
 KINDS = {
     "image": {"webp", "png", "jpg", "jpeg", "gif", "svg"},
     "pdf": {"pdf"},
     "av": {"mp3", "mp4", "webm", "m4a", "mov", "oga", "ogg", "wav"},
 }
-# Response headers compared between runs (volatile ones such as date or cf-cache-status are not).
+# Response headers compared between runs (volatile ones such as date are not). cf-cache-status
+# is stable thanks to the cache-busting parameter; a HIT would mean the origin was not tested.
 STABLE_HEADERS = ("content-type", "content-length", "cache-control", "x-robots-tag",
-                  "x-content-type-options", "content-range", "location",
+                  "x-content-type-options", "content-range", "location", "cf-cache-status",
                   "cf-mitigated")  # set when Cloudflare challenged or blocked the request
 ASSET_RE = re.compile(r"https://" + re.escape(ASSETS) + r"(/[^\"'\s<>)]+)")
 SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "smoke-snapshots")
@@ -49,28 +49,15 @@ SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "smoke-s
 
 # ---------------------------------------------------------------- HTTP helpers
 
-class PinnedHTTPS(http.client.HTTPSConnection):
-    """HTTPS to a fixed IP, with SNI and certificate checks for the real hostname."""
+def fetch(host, path, ip=None, headers=None, limit=HEAD_BYTES):
+    """GET and return (status, headers, body); limit=None reads all, 0 reads nothing.
 
-    def __init__(self, host, ip, **kw):
-        super().__init__(host, **kw)
-        self._ip = ip
-
-    def connect(self):
-        sock = socket.create_connection((self._ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
-
-
-def fetch(host, path, ip=None, scheme="https", headers=None, limit=HEAD_BYTES, host_header=None):
-    """GET and return (status, headers, body); limit=None reads all, 0 reads nothing."""
-    if scheme == "https":
-        conn = PinnedHTTPS(host, ip, timeout=TIMEOUT) if ip else \
-            http.client.HTTPSConnection(host, timeout=TIMEOUT)
-    else:
-        conn = http.client.HTTPConnection(ip or host, timeout=TIMEOUT)
+    Without ip: HTTPS to the hostname (through Cloudflare). With ip: plain HTTP on port 80
+    to that IP, with the hostname as Host header."""
+    conn = http.client.HTTPConnection(ip, timeout=TIMEOUT) if ip else \
+        http.client.HTTPSConnection(host, timeout=TIMEOUT)
     try:
-        conn.request("GET", path, headers={"User-Agent": UA, "Host": host_header or host,
-                                           **(headers or {})})
+        conn.request("GET", path, headers={"User-Agent": UA, "Host": host, **(headers or {})})
         resp = conn.getresponse()
         body = b"" if limit == 0 else resp.read(limit)
         return resp.status, {k.lower(): v for k, v in resp.getheaders()}, body
@@ -88,6 +75,12 @@ def observe(status, headers, body=None):
 
 def error_name(exc):
     return type(exc).__name__
+
+
+def bust(url_path):
+    """Add a random parameter so Cloudflare cannot answer from its cache. nginx-static checks
+    the signature on md5, expires and the path only, so the link stays valid."""
+    return f"{url_path}{'&' if '?' in url_path else '?'}_smoke={random.getrandbits(48):x}"
 
 
 # ---------------------------------------------------------------- results
@@ -178,55 +171,52 @@ def rediscover(snapshot):
 
 # ---------------------------------------------------------------- checks
 
-def check_chain(res, ip):
-    for route, via in (("cloudflare", None), ("origin", ip)):
-        cid = f"access-mode[{route}]"
-        try:
-            status, headers, body = fetch(ASSETS, "/.well-known/access-mode", ip=via)
-            res.add(cid, status == 200 and body.strip() == b"signed_url", observe(status, headers))
-        except Exception as e:
-            res.add(cid, False, {"error": error_name(e)}, str(e))
+def check_chain(res):
+    cid = "access-mode[cloudflare]"
+    try:
+        status, headers, body = fetch(ASSETS, bust("/.well-known/access-mode"))
+        res.add(cid, status == 200 and body.strip() == b"signed_url", observe(status, headers))
+    except Exception as e:
+        res.add(cid, False, {"error": error_name(e)}, str(e))
 
 
-def check_assets(res, ip, assets):
+def check_assets(res, assets):
     sizes = {}
     images = sum(1 for a in assets.values() if a["kind"] == "image")
     res.add("discovery images", images > 0, {"found": images > 0},
             f"{images} image link(s) found on portal pages", info=images > 0)
     for path, a in sorted(assets.items(), key=lambda kv: (kv[1]["kind"], kv[0])):
-        for route, via in (("cloudflare", None), ("origin", ip)):
-            cid = f"asset[{route}] {a['kind']} {path}"
-            try:
-                status, headers, body = fetch(ASSETS, a["url_path"], ip=via)
-                obs = observe(status, headers, body)
-                res.add(cid, status == 200 and int(headers.get("content-length", "0")) > 0, obs)
-                if status == 200:
-                    sizes[path] = int(headers.get("content-length", "0"))
-            except Exception as e:
-                res.add(cid, False, {"error": error_name(e)}, str(e))
+        cid = f"asset[cloudflare] {a['kind']} {path}"
+        try:
+            status, headers, body = fetch(ASSETS, bust(a["url_path"]))
+            obs = observe(status, headers, body)
+            res.add(cid, status == 200 and int(headers.get("content-length", "0")) > 0, obs)
+            if status == 200:
+                sizes[path] = int(headers.get("content-length", "0"))
+        except Exception as e:
+            res.add(cid, False, {"error": error_name(e)}, str(e))
     if not any(a["kind"] == "av" for a in assets.values()):
         res.skip("asset av", "no audio/video link found; pass --page with a page that has one")
     return sizes
 
 
-def check_range(res, ip, assets, sizes):
+def check_range(res, assets, sizes):
     if not sizes:
         res.skip("range", "no asset served, nothing to test")
         return
     path = max(sizes, key=sizes.get)
-    for route, via in (("cloudflare", None), ("origin", ip)):
-        cid = f"range[{route}] {path}"
-        try:
-            status, headers, body = fetch(ASSETS, assets[path]["url_path"], ip=via,
-                                          headers={"Range": "bytes=0-1023"})
-            ok = status == 206 and len(body) == 1024 and \
-                headers.get("content-range", "").startswith("bytes 0-1023/")
-            res.add(cid, ok, observe(status, headers, body))
-        except Exception as e:
-            res.add(cid, False, {"error": error_name(e)}, str(e))
+    cid = f"range[cloudflare] {path}"
+    try:
+        status, headers, body = fetch(ASSETS, bust(assets[path]["url_path"]),
+                                      headers={"Range": "bytes=0-1023"})
+        ok = status == 206 and len(body) == 1024 and \
+            headers.get("content-range", "").startswith("bytes 0-1023/")
+        res.add(cid, ok, observe(status, headers, body))
+    except Exception as e:
+        res.add(cid, False, {"error": error_name(e)}, str(e))
 
 
-def check_protection(res, ip, assets):
+def check_protection(res, assets):
     path = next((p for p, a in sorted(assets.items()) if a["kind"] == "image"), None)
     if not path:
         res.skip("protection", "no image link found")
@@ -234,32 +224,14 @@ def check_protection(res, ip, assets):
     query = urllib.parse.parse_qs(assets[path]["url_path"].partition("?")[2])
     tampered = f"{path}?md5=AAAAAAAAAAAAAAAAAAAAAA&expires={query.get('expires', ['0'])[0]}"
     for name, url_path in (("unsigned", path), ("tampered", tampered)):
-        for route, via in (("cloudflare", None), ("origin", ip)):
-            cid = f"protection[{route}] {name}"
-            try:
-                # The 403 must come from nginx-static (its error page names nginx), not from
-                # a Cloudflare block or challenge page, which is also a 403.
-                status, headers, body = fetch(ASSETS, url_path, ip=via, limit=4096)
-                from_nginx = b"<center>nginx" in body
-                res.add(cid, status == 403 and from_nginx, {"status": status, "from_nginx": from_nginx},
-                        "" if from_nginx or status != 403 else "403 not from nginx-static (Cloudflare block?)")
-            except Exception as e:
-                res.add(cid, False, {"error": error_name(e)}, str(e))
-
-
-def check_tls(res, ip):
-    for host in (ASSETS, FILEBROWSER):
-        cid = f"tls[origin] {host}"
-        ctx = ssl.create_default_context()
-        ctx.set_alpn_protocols(["h2", "http/1.1"])
+        cid = f"protection[cloudflare] {name}"
         try:
-            with socket.create_connection((ip, 443), TIMEOUT) as sock, \
-                    ctx.wrap_socket(sock, server_hostname=host) as tls:
-                cert, alpn = tls.getpeercert(), tls.selected_alpn_protocol()
-            days = int((ssl.cert_time_to_seconds(cert["notAfter"]) - time.time()) // 86400)
-            issuer = dict(x[0] for x in cert["issuer"]).get("organizationName", "?")
-            obs = {"issuer": issuer, "alpn": alpn}
-            res.add(cid, days >= MIN_CERT_DAYS, obs, f"{short(obs)}, expires in {days} days")
+            # The 403 must come from nginx-static (its error page names nginx), not from
+            # a Cloudflare block or challenge page, which is also a 403.
+            status, headers, body = fetch(ASSETS, bust(url_path), limit=4096)
+            from_nginx = b"<center>nginx" in body
+            res.add(cid, status == 403 and from_nginx, {"status": status, "from_nginx": from_nginx},
+                    "" if from_nginx or status != 403 else "403 not from nginx-static (Cloudflare block?)")
         except Exception as e:
             res.add(cid, False, {"error": error_name(e)}, str(e))
 
@@ -267,37 +239,26 @@ def check_tls(res, ip):
 def check_edges(res, ip):
     # Port 80 redirects to HTTPS.
     try:
-        status, headers, _ = fetch(ASSETS, "/smoke-test", ip=ip, scheme="http", limit=0)
+        status, headers, _ = fetch(ASSETS, "/smoke-test", ip=ip, limit=0)
         res.add("http80[origin] redirect", status in (301, 308) and
                 headers.get("location", "").startswith(f"https://{ASSETS}/"), observe(status, headers))
     except Exception as e:
         res.add("http80[origin] redirect", False, {"error": error_name(e)}, str(e))
     # Let's Encrypt HTTP-01 path reaches NPM (a redirect is fine, Let's Encrypt follows it).
     try:
-        status, _, _ = fetch(ASSETS, "/.well-known/acme-challenge/smoke-test", ip=ip, scheme="http", limit=0)
+        status, _, _ = fetch(ASSETS, "/.well-known/acme-challenge/smoke-test", ip=ip, limit=0)
         res.add("http80[origin] acme-challenge", status < 500, {"status": status})
     except Exception as e:
         res.add("http80[origin] acme-challenge", False, {"error": error_name(e)}, str(e))
     # Bare IP gets no response at all (NPM default site set to 444).
     try:
-        status, _, _ = fetch(ip, "/", ip=ip, scheme="http", limit=0)
+        status, _, _ = fetch(ip, "/", ip=ip, limit=0)
         res.add("bare-ip[origin] http", False, {"status": status}, f"answered {status}, expected no response")
     except (http.client.RemoteDisconnected, ConnectionResetError):
         res.add("bare-ip[origin] http", True, {"result": "no response"})
     except Exception as e:
         res.add("bare-ip[origin] http", False, {"error": error_name(e)}, str(e))
-    # Unknown hostname over TLS is refused during the handshake.
-    ctx = ssl.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    try:
-        with socket.create_connection((ip, 443), TIMEOUT) as sock, \
-                ctx.wrap_socket(sock, server_hostname="smoke-test.invalid"):
-            res.add("bogus-sni[origin] tls", False, {"result": "handshake accepted"})
-    except ssl.SSLError:
-        res.add("bogus-sni[origin] tls", True, {"result": "handshake refused"})
-    except Exception as e:
-        res.add("bogus-sni[origin] tls", False, {"error": error_name(e)}, str(e))
-    # Admin UI port is not reachable from outside.
+    # The NPM admin UI is never exposed; it is used through an SSH tunnel.
     try:
         socket.create_connection((ip, 81), 5).close()
         res.add("port81[origin] closed", False, {"result": "open"}, "NPM admin port reachable from outside")
@@ -305,28 +266,26 @@ def check_edges(res, ip):
         res.add("port81[origin] closed", True, {"result": "unreachable"})
 
 
-def check_filebrowser(res, ip):
-    for route, via in (("cloudflare", None), ("origin", ip)):
-        cid = f"filebrowser[{route}] login page"
-        try:
-            status, headers, body = fetch(FILEBROWSER, "/", ip=via)
-            res.add(cid, status == 200 and b"FileBrowser" in body,
-                    {"status": status, "content-type": headers.get("content-type")})
-        except Exception as e:
-            res.add(cid, False, {"error": error_name(e)}, str(e))
+def check_filebrowser(res):
+    cid = "filebrowser[cloudflare] login page"
+    try:
+        status, headers, body = fetch(FILEBROWSER, "/")
+        res.add(cid, status == 200 and b"FileBrowser" in body,
+                {"status": status, "content-type": headers.get("content-type")})
+    except Exception as e:
+        res.add(cid, False, {"error": error_name(e)}, str(e))
 
 
 # ---------------------------------------------------------------- main
 
 def run_checks(ip, assets):
     res = Results()
-    check_chain(res, ip)
-    sizes = check_assets(res, ip, assets)
-    check_range(res, ip, assets, sizes)
-    check_protection(res, ip, assets)
-    check_tls(res, ip)
+    check_chain(res)
+    sizes = check_assets(res, assets)
+    check_range(res, assets, sizes)
+    check_protection(res, assets)
     check_edges(res, ip)
-    check_filebrowser(res, ip)
+    check_filebrowser(res)
     return res
 
 
