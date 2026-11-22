@@ -208,7 +208,7 @@ Agents use a Grafana service account token (Viewer, in Main) plus a Cloudflare A
 
 ## Alerts
 
-Alerts are provisioned for the monitoring host and send email. The recipient is configured in `grafana/provisioning/alerting/contactpoints.yml`.
+Alerts are provisioned for the monitoring host (from Prometheus) and the assets server (from its proxy access log in Loki), and send email. The recipient is configured in `grafana/provisioning/alerting/contactpoints.yml`.
 
 | Alert | Threshold | Sustained for | Severity |
 |-------|-----------|---------------|----------|
@@ -216,6 +216,10 @@ Alerts are provisioned for the monitoring host and send email. The recipient is 
 | CPU usage | > 95% | 10 min | critical |
 | Swap usage | > 1 GiB | 10 min | warning |
 | Disk usage | > 90% | 5 min | warning |
+| Assets proxy 5xx errors | > 20 in 10 min | 5 min | critical |
+| Assets logs stopped | no access lines in 15 min | 5 min | warning |
+
+The assets alerts cover what an uptime check of one URL misses: a backend failing behind a working proxy, and the assets server going silent (server, tunnel or log shipping down). Assets availability itself is watched by BetterStack.
 
 Repeat interval: 4 hours.
 

@@ -157,3 +157,90 @@ groups:
           summary: "Disk usage on / has exceeded 90%."
         labels:
           severity: warning
+
+  # Assets server, from its proxy access log in Loki. Normal traffic has almost no 5xx and
+  # never a 15-minute window without access lines.
+  - orgId: 1
+    name: assets-server
+    folder: Infrastructure
+    interval: 1m
+    rules:
+      - uid: assets-proxy-5xx
+        title: "Assets proxy 5xx errors"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki-all-tenants
+            model:
+              expr: "sum(count_over_time({server=\"philo-assets\", service_name=\"proxy-access\", level=\"error\"}[10m]))"
+              queryType: range
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 20
+              refId: C
+        # No 5xx lines means an empty result: that is the healthy state.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "The assets proxy has served more than 20 responses with status 5xx in 10 minutes."
+        labels:
+          severity: critical
+
+      - uid: assets-logs-stopped
+        title: "Assets logs stopped"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: loki-all-tenants
+            model:
+              expr: "sum(count_over_time({server=\"philo-assets\", service_name=\"proxy-access\"}[15m]))"
+              queryType: range
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+              refId: C
+        # No lines at all means an empty result: that is exactly what this rule watches for.
+        noDataState: Alerting
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "No proxy access log lines from the assets server for 15 minutes: the server, the tunnel to the monitoring host or log shipping is down."
+        labels:
+          severity: warning
