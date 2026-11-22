@@ -3,7 +3,7 @@
 Ops tooling for the assets server. The stack itself (nginx-proxy-manager, nginx-static, FileBrowser) lives in the philoAssets repo.
 
 - `root/`: the nightly backup of the asset files, deployed to the server (see its README).
-- `smoke-test.py`: checks the live stack from outside, the way visitors and the portal see it, through Cloudflare and directly at the server's IP. It needs no secrets and changes nothing. The server-side counterpart is `check.sh` in the philoAssets repo.
+- `smoke-test.py`: checks the live stack from outside, the way visitors and the portal see it. It needs no secrets and changes nothing. The server-side counterpart is `check.sh` in the philoAssets repo.
 
 ## Smoke test
 
