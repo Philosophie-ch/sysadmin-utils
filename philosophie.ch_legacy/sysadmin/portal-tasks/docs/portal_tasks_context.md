@@ -142,7 +142,7 @@ main(ARGV[0], ARGV[1])
 **Purpose**: Manage page content, metadata, elements, and assets
 
 **Key Features**:
-- Tag system: Converts between array format and individual columns (page_type, media, content_type, language, institution, canton, project, public, references, footnotes)
+- Tag system: Converts between array format and individual columns (references, footnotes)
 - Asset management: Images, videos, PDFs, audio with URL validation
 - Element manipulation: Create/update/position Alchemy page elements
 - Intro element handling: Special element type with custom logic

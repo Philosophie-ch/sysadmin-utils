@@ -871,50 +871,6 @@ def update_assigned_authors(page, authors_str)
 end
 
 
-def has_html_header_tags(page)
-  has_html_header_tags = false
-
-  page.elements.each do |element|
-
-    case element.name
-    when 'intro', 'text_block', 'text_and_picture', 'note_intro'
-      richtext_contents = element.contents.where(name: ['pre_headline', 'lead_text', 'text'])
-      richtext_contents.each do |content|
-        essence = content.essence
-
-        body = essence.body? ? essence.body : ""
-
-        # Regex to match any header tag from h1 to h6, even if multi-line
-        has_html_header_tags = body.match?(/<h[1-6][^>]*>.*?<\/h[1-6]>/m)
-
-        if has_html_header_tags
-          return "yes"
-        end
-      end
-
-    when 'aside_column'
-      # This one has nested elements
-      element.elements.each do |nested_element|
-        nested_element.contents.each do |content|
-          essence = content.essence
-
-          body = essence.body? ? essence.body : ""
-
-          # Regex to match any header tag from h1 to h6, even if multi-line
-          has_html_header_tags = body.match?(/<h[1-6][^>]*>.*?<\/h[1-6]>/m)
-
-          if has_html_header_tags
-            return "yes"
-          end
-        end
-      end
-    end
-  end
-
-  return has_html_header_tags ? "yes" : ""
-
-end
-
 class TopicWithoutKeyError < StandardError; end
 class TopicNotFoundError < StandardError; end
 
@@ -1163,20 +1119,6 @@ def get_attachment_links_portal(page, all_attachments_with_pages)
 end
 
 
-def get_pre_headline(page)
-  intro_element = forced_intro_element(page)
-  return "" if intro_element.nil?
-  intro_element.content_by_name(:pre_headline)&.essence&.body || ""
-end
-
-
-def set_pre_headline(page, pre_headline)
-  intro_element = forced_intro_element(page)
-  return if intro_element.nil?
-  intro_element.content_by_name(:pre_headline)&.essence&.update({body: pre_headline})
-end
-
-
 def get_lead_text(page)
   intro_element = forced_intro_element(page)
   return "" if intro_element.nil?
@@ -1331,134 +1273,6 @@ def has_aside_column_content(page)
   end
 
   return "FALSE"
-end
-
-def get_article_metadata_element(aside_column)
-  # This is a nested element inside the aside_column element
-  if aside_column.blank?
-    return nil
-  else
-    article_metadata = aside_column.nested_elements.filter { |nested_element| nested_element.name == "article_metadata" }.first
-    if article_metadata.blank?
-      return nil
-    else
-      return article_metadata
-    end
-  end
-end
-
-
-def set_article_metadata(page, how_to_cite, pure_html_asset_full_url, pure_pdf_asset_full_url)
-  # pure_html_asset_full_url and pure_pdf_asset_full_url are meant to be full URLs
-  # how_to_cite is EssenceRichtext
-
-  report = {
-    status: 'not started',
-    error_message: '',
-    error_trace: '',
-  }
-
-  begin
-    aside_column = get_aside_column(page)
-
-    if aside_column.blank?
-      # create it
-      page.elements.create!(name: "aside_column", page_id: page.id, parent_element_id: nil, public: true)
-      aside_column = get_aside_column(page)
-
-      if aside_column.blank?
-        raise "Aside column could not be created"
-      end
-
-    end
-
-    try_article_metadata = get_article_metadata_element(aside_column)
-
-    if try_article_metadata.blank?
-      # create it
-      aside_column.nested_elements.create!(name: "article_metadata", page_id: page.id, parent_element_id: aside_column.id, public: true)
-      aside_column.save!
-    else
-      # destroy it and create a new one
-      try_article_metadata.destroy!
-      aside_column.nested_elements.create!(name: "article_metadata", page_id: page.id, parent_element_id: aside_column.id, public: true)
-      aside_column.save!
-    end
-
-    page.reload
-    aside_column = get_aside_column(page)
-
-    if aside_column.blank?
-      raise "Aside column could not be created"
-    end
-
-    aside_column.update!(public: true)
-
-    article_metadata = get_article_metadata_element(aside_column)
-
-    if article_metadata.blank?
-      raise "Article metadata could not be created"
-    end
-
-    article_metadata.update!(public: true)
-
-    article_metadata.contents.find_by(name: "how_to_cite").essence.update!({body: how_to_cite})
-
-    article_metadata.contents.find_by(name: "pure_html_url").essence.update!({body: pure_html_asset_full_url})
-
-    article_metadata.contents.find_by(name: "pure_pdf_url").essence.update!({body: pure_pdf_asset_full_url})
-
-    # Put the article metadata at the top of the aside column
-    article_metadata.update!(position: 1)
-
-    article_metadata.save!
-    aside_column.nested_elements = aside_column.nested_elements.reorder('position ASC')
-    aside_column.save!
-
-    # Save everything
-    page.save!
-
-    report[:status] = 'success'
-
-    return report
-
-  rescue => e
-    Rails.logger.error("Error while setting article metadata: #{e.message}")
-    report[:status] = 'error'
-    report[:error_message] = "#{e.class} :: #{e.message}"
-    report[:error_trace] = e.backtrace.join(" ::: ")
-
-    return report
-  end
-end
-
-def get_how_to_cite(article_metadata_element)
-  article_metadata_element.contents.find_by(name: "how_to_cite").essence.body
-end
-
-def get_pure_html_asset(article_metadata_element, pure_links_base_url)
-  full_url = article_metadata_element.contents.find_by(name: "pure_html_url").essence.body
-  return  full_url&.start_with?(pure_links_base_url) ? full_url.gsub(pure_links_base_url, "") : full_url
-end
-
-def get_pure_pdf_asset(article_metadata_element, pure_links_base_url)
-  full_url = article_metadata_element.contents.find_by(name: "pure_pdf_url").essence.body
-  return  full_url&.start_with?(pure_links_base_url) ? full_url.gsub(pure_links_base_url, "") : full_url
-end
-
-# how_to_cite is read-only: old article_metadata element value if any, else ''
-def get_page_how_to_cite(page)
-  return '' unless page.page_layout == "article"
-  article_metadata_element = get_article_metadata_element(get_aside_column(page))
-  article_metadata_element.nil? ? '' : get_how_to_cite(article_metadata_element).to_s
-rescue MoreThanOneAsideColumnError
-  ''  # deprecated column: a messy aside column must not fail the row
-end
-
-# PURE links are read-only page columns (pure_html_url, pure_pdf_url): show them without the base URL
-def get_pure_asset_from_column(full_url, pure_links_base_url)
-  full_url = full_url.to_s
-  full_url.start_with?(pure_links_base_url) ? full_url.delete_prefix(pure_links_base_url) : full_url
 end
 
 def get_metadata_json(article_metadata_element)
@@ -1658,49 +1472,6 @@ def get_replied_by(page)
   end.compact
   entries.empty? ? '' : entries.to_json
 end
-
-
-
-# Anonymous pages
-
-def get_anon(page)
-
-  anon_value = page.anonymous
-
-  if anon_value.nil?
-    return ""
-  end
-
-  return anon_value.to_s.strip.upcase
-end
-
-
-def set_anon(page, raw_value)
-
-  page_layout = page.page_layout
-
-  case page_layout
-
-  when 'note'
-    if raw_value.nil? || raw_value == ""
-      raise ArgumentError, "'anon' value must be a string that represents a boolean, or a boolean itself. Got no value"
-    end
-
-    value_s = raw_value.to_s.strip.downcase
-    value = value_s == "true" ? true : false
-
-    if value != true && value != false
-      raise ArgumentError, "'anon' value must be a string that represents a boolean, or a boolean itself. Got: [[ #{raw_value} ]]"
-    end
-
-    intro_element = forced_intro_element(page)
-    return if intro_element.nil?
-    intro_element.content_by_name(:anonymous)&.essence&.update!({value: value})
-
-  end
-
-end
-
 
 
 
@@ -1930,17 +1701,16 @@ end
 ############
 
 PAGE_REPORT_COLUMNS = %i[
-  _to_do _sort id published hidden name
-  pre_headline title lead_text embedded_html_base_name content_languages translation_group
+  _to_do _sort id published hidden
+  title lead_text embedded_html_base_name content_languages translation_group
   breadcrumb_key language_code urlname link _request bibkey
-  how_to_cite pure_html_asset pure_pdf_asset doi _has_doi side_column_blocks created_at
+  doi _has_doi side_column_blocks created_at
   presented_entity_type presentation_of page_layout created_by last_updated_by last_updated_date
-  replies_to reply_to_type replied_by tag_page_type tag_media tag_content_type
-  tag_language tag_institution tag_canton tag_project tag_public tag_references
+  replies_to reply_to_type replied_by tag_references
   tag_footnotes ref_bib_keys _ref_people references_asset_url _further_refs further_references_asset_url
-  _depends_on _link _abstract assigned_authors anon intro_image_asset
+  _depends_on _link _abstract assigned_authors intro_image_asset
   _intro_image_caption audio_assets video_assets pdf_assets picture_assets text_and_picture_assets embed_blocks
-  _attachment_links_assets attachment_links_portal legacy_blocks_num has_html_header_tags topics_discipline topics_focus topics_badge
+  _attachment_links_assets attachment_links_portal legacy_blocks_num topics_discipline topics_focus topics_badge
   topics_structural aside_column_content status changes_made error_message error_trace
   original_order result_order
 ].freeze
@@ -1970,17 +1740,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
   retrieved_slug = retrieve_page_slug(page)
 
   # Get intro-dependent fields with error handling
-  begin
-    pre_headline = get_pre_headline(page)
-  rescue => e
-    pre_headline = ""
-    if should_have_intro
-      partial_success = true
-      partial_error_messages << "pre_headline: #{e.message}"
-      Rails.logger.warn("Page #{page.id} (#{page.page_layout}): Could not get pre_headline - #{e.message}")
-    end
-  end
-
   begin
     lead_text = get_lead_text(page)
   rescue => e
@@ -2031,12 +1790,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
   references_asset_url = all_references_urls[:references_url] ? all_references_urls[:references_url].gsub(references_base_url, '') : ''
   further_references_asset_url = all_references_urls[:further_references_url] ? all_references_urls[:further_references_url].gsub(references_base_url, '') : ''
 
-  # Article metadata (read-only)
-  pure_links_base_url = "https://assets.philosophie.ch/dialectica/"
-  how_to_cite = get_page_how_to_cite(page)
-  pure_html_asset = get_pure_asset_from_column(page.pure_html_url, pure_links_base_url)
-  pure_pdf_asset = get_pure_asset_from_column(page.pure_pdf_url, pure_links_base_url)
-
   # Get side column blocks (all page layouts)
   side_column_blocks = get_side_column_block_keys(page)
 
@@ -2054,8 +1807,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     id: page.id,
     published: published_status,
     hidden: get_hidden(page),
-    name: page.name,
-    pre_headline: pre_headline,
     title: page.title,
     lead_text: lead_text,
     content_languages: page.page_languages.pluck(:language_code).sort.join(', '),
@@ -2065,9 +1816,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     urlname: page.urlname,
     link: page_link,
     bibkey: page.bibkey || '',
-    how_to_cite: how_to_cite,
-    pure_html_asset: pure_html_asset,
-    pure_pdf_asset: pure_pdf_asset,
     doi: page.doi || '',
     side_column_blocks: side_column_blocks,
     created_at: get_created_at(page),
@@ -2081,14 +1829,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     reply_to_type: get_reply_target_type(page),
     replied_by: get_replied_by(page),
 
-    tag_page_type: tags_to_cols[:tag_page_type],
-    tag_media: tags_to_cols[:tag_media],
-    tag_content_type: tags_to_cols[:tag_content_type],
-    tag_language: tags_to_cols[:tag_language],
-    tag_institution: tags_to_cols[:tag_institution],
-    tag_canton: tags_to_cols[:tag_canton],
-    tag_public: tags_to_cols[:tag_public],
-    tag_project: tags_to_cols[:tag_project],
     tag_references: tags_to_cols[:tag_references],
     tag_footnotes: tags_to_cols[:tag_footnotes],
 
@@ -2097,7 +1837,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     further_references_asset_url: further_references_asset_url,
 
     assigned_authors: assigned_authors,
-    anon: get_anon(page),
 
     intro_image_asset: intro_image_asset,
     **get_media_columns(page),
@@ -2105,7 +1844,6 @@ def build_page_report_row(page, all_attachments_with_pages, result_order)
     embed_blocks: has_embed_blocks(page),
     attachment_links_portal: get_attachment_links_portal(page, all_attachments_with_pages),
     legacy_blocks_num: count_legacy_blocks(page),
-    has_html_header_tags: has_html_header_tags(page),
 
     topics_discipline: topics_hashmap[:discipline],
     topics_focus: topics_hashmap[:focus],

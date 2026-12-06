@@ -136,6 +136,24 @@ def event_node_page_url(event)
 end
 
 
+# 'organizers' cell: the organizers' profile slugs, comma-separated, in order.
+def parse_organizer_slugs(value)
+  value.to_s.split(',').map(&:strip).reject(&:empty?).uniq
+end
+
+def event_organizers_to_string(event)
+  event.event_organizers.includes(:profile).map { |organizer| organizer.profile&.slug }.compact.join(', ')
+end
+
+
+# Latest change to the event, its dates or its speakers (YYYY-MM-DD). Saving those does not touch the event row;
+# organizers have no timestamp, and a deleted date or speaker leaves no trace.
+def event_last_updated(event)
+  [event.updated_at, event.event_dates.maximum(:updated_at), event.speakers.maximum(:updated_at)]
+    .compact.max&.strftime('%Y-%m-%d').to_s
+end
+
+
 # Saves the event. The title length limit of the model applies to the portal form only: when a too long title is
 # the only problem, the validation is skipped so the row still goes through.
 def save_event!(event)
@@ -163,7 +181,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     _sort: row["_sort"] || '',
     id: row["id"] || '',
     dates: row["dates"] || '',
-    profile_slug: row["profile_slug"] || '',
+    organizers: row["organizers"] || '',
     speakers: row["speakers"] || '',
     title: row["title"] || '',
     region: row["region"] || '',
@@ -171,6 +189,8 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     _url: row["_url"] || '',
     recurrent: row["recurrent"] || '',
     _to_do_for_us: row["_to_do_for_us"] || '',
+    last_updated: row["last_updated"] || '',  # read-only
+    last_updater: row["last_updater"] || '',  # read-only; the portal does not store it yet
     event_node_page: row["event_node_page"] || '',
 
     status: '',
@@ -242,15 +262,16 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
         next
       end
 
-      if subreport[:profile_slug].nil? || subreport[:profile_slug].empty? || subreport[:profile_slug].strip == '' || subreport[:profile_slug].blank?
+      if subreport[:organizers].blank?
         subreport[:status] = 'error'
-        subreport[:error_message] = "Profile slug is empty, but required for '#{req}'. Skipping..."
+        subreport[:error_message] = "Organizers is empty, but required for '#{req}'. Skipping..."
         subreport[:error_trace] = "Main::Control::UPDATE/POST"
         next
       else
-        if Profile.find_by(slug: subreport[:profile_slug]).nil?
+        missing_slugs = parse_organizer_slugs(subreport[:organizers]) - Profile.where(slug: parse_organizer_slugs(subreport[:organizers])).pluck(:slug)
+        if missing_slugs.any?
           subreport[:status] = 'error'
-          subreport[:error_message] = "Profile with slug '#{subreport[:profile_slug]}' not found. Skipping..."
+          subreport[:error_message] = "Profile with slug '#{missing_slugs.join("', '")}' not found. Skipping..."
           subreport[:error_trace] = "Main::Control::UPDATE/POST"
           next
         end
@@ -269,7 +290,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     # Parsing
     Rails.logger.info("Parsing task for event...")
     id = subreport[:id]
-    profile_slug = subreport[:profile_slug]
+    organizer_slugs = parse_organizer_slugs(subreport[:organizers])
     title = subreport[:title]
     region = subreport[:region]
     link = subreport[:link]
@@ -315,11 +336,11 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
           next
         end
 
-        retrieved_profile_slug = event.profile&.slug.to_s
+        retrieved_organizers = event_organizers_to_string(event)
 
-        if subreport[:profile_slug] != retrieved_profile_slug
+        if organizer_slugs != parse_organizer_slugs(retrieved_organizers)
           subreport[:status] = 'error'
-          subreport[:error_message] = "Profile slug mismatch: '#{subreport[:profile_slug]}' != '#{retrieved_profile_slug}'. Skipping..."
+          subreport[:error_message] = "Organizers mismatch: '#{subreport[:organizers]}' != '#{retrieved_organizers}'. Skipping..."
           subreport[:error_trace] = "Main::Setup"
           next
         end
@@ -366,7 +387,7 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
         _sort: subreport[:_sort],
         id: event.id,
         dates: event_dates_to_string(event),
-        profile_slug: event.profile&.slug.to_s,
+        organizers: event_organizers_to_string(event),
         title: event.title,
         region: event.region,
         speakers: event_speakers_to_string(event),
@@ -374,6 +395,8 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
         _url: subreport[:_url],
         recurrent: subreport[:recurrent],
         _to_do_for_us: subreport[:_to_do_for_us],
+        last_updated: event_last_updated(event),
+        last_updater: '',
         event_node_page: event_node_page_url(event),
 
         status: subreport[:status],
@@ -392,7 +415,8 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
       ActiveRecord::Base.transaction do
         # Event#date caches the earliest of event_dates (and is validated before the callback runs)
         event.date = dates.min
-        event.profile = Profile.find_by(slug: profile_slug)
+        # organizers in the order of the cell; on an existing event they are written when it is saved
+        event.organizer_ids = organizer_slugs.map { |slug| Profile.find_by(slug: slug).id }
         event.title = title
         event.region = region
         # page-anchored events get their link computed by the portal from page_id and node_id
@@ -425,20 +449,22 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     subreport.merge!({
       id: event.id,
       dates: event_dates_to_string(event),
-      profile_slug: event.profile&.slug.to_s,
+      organizers: event_organizers_to_string(event),
       title: event.title,
       region: event.region,
       speakers: event_speakers_to_string(event),
       link: event.link,
       _url: "https://www.philosophie.ch#{event.link}",
       recurrent: "#{event.recurrent}".upcase,
+      last_updated: event_last_updated(event),
+      last_updater: '',
       event_node_page: event_node_page_url(event),
     })
 
     if req == 'UPDATE' || req == 'GET'
       changes = []
       subreport.each do |key, value|
-        if old_event[key] != value && key != :changes_made && key != :status && key != :error_message && key != :error_trace && key != :_request && key != :original_order && key != :result_order
+        if old_event[key] != value && key != :changes_made && key != :status && key != :error_message && key != :error_trace && key != :_request && key != :original_order && key != :result_order && key != :last_updated && key != :last_updater
           unless old_event[key].to_s.empty? && value.to_s.empty?
             changes << "#{key}: {{ #{old_event[key]} }} => {{ #{value} }}"
           end

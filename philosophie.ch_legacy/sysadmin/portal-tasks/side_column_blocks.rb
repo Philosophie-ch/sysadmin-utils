@@ -89,11 +89,14 @@ def main(csv_file, log_level = 'info')
     subreport = {
       _sort: row['_sort'] || '',
       KEY => row[KEY_NAME] || '',
+      _content: row['_content'] || '',
       id: row['id'] || '',
       link: row['link'] || '',
       _request: row['_request'] || '',
       block_type: row['block_type'] || '',
       content: row['content'] || '',
+      _language: row['_language'] || '',
+      _last_updated: row['_last_updated'] || '',
       pages: row['pages'] || '',
 
       status: '',
@@ -208,11 +211,14 @@ def main(csv_file, log_level = 'info')
         old_entity = {
           _sort: subreport[:_sort],
           KEY => entity.key,
+          _content: subreport[:_content],
           id: entity.id.to_s,
           link: get_block_admin_link(entity),
           _request: subreport[:_request],
           block_type: entity.block_type,
           content: serialize_content(entity),
+          _language: subreport[:_language],
+          _last_updated: subreport[:_last_updated],
           pages: get_block_pages_display(entity),
 
           status: '',

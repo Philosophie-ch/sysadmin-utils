@@ -1,19 +1,11 @@
 # Shared tag handling utilities for Alchemy::Page and Publication models
 # Both models use Gutentag via Alchemy::Taggable with tag_names interface
 #
-# Tag format: "prefix: value" (e.g., "page type: article", "media: text")
+# Tag format: "prefix: value" (e.g., "references?: yes", "footnotes?: no")
 # This allows multiple CSV columns to map to a single tag_names array
 
 # Tag configuration: { column_symbol: "prefix: " }
 TAG_CONFIG = {
-  tag_page_type: "page type: ",
-  tag_media: "media: ",
-  tag_content_type: "content type: ",
-  tag_language: "language: ",
-  tag_institution: "institution: ",
-  tag_canton: "canton: ",
-  tag_project: "project: ",
-  tag_public: "public: ",
   tag_references: "references?: ",
   tag_footnotes: "footnotes?: ",
 }.freeze
@@ -26,9 +18,9 @@ TAG_CONFIG = {
 # @return [Array<String>] Array of prefixed tag strings for tag_names assignment
 #
 # Example:
-#   row = { tag_page_type: "article", tag_media: "text" }
+#   row = { tag_references: "yes", tag_footnotes: "no" }
 #   tag_columns_to_array(row)
-#   # => ["page type: article", "media: text"]
+#   # => ["references?: yes", "footnotes?: no"]
 #
 def tag_columns_to_array(row, config = TAG_CONFIG)
   tags = []
@@ -53,9 +45,9 @@ end
 # @return [Hash] Hash with tag column symbols as keys and extracted values
 #
 # Example:
-#   tag_names = ["page type: article", "media: text", "custom tag"]
+#   tag_names = ["references?: yes", "footnotes?: no", "custom tag"]
 #   tag_array_to_columns(tag_names)
-#   # => { tag_page_type: "article", tag_media: "text", ..., tag_others: "custom tag" }
+#   # => { tag_references: "yes", tag_footnotes: "no", tag_others: "custom tag" }
 #
 def tag_array_to_columns(tag_names, config = TAG_CONFIG)
   result = {}

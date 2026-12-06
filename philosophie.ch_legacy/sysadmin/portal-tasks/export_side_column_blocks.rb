@@ -80,7 +80,8 @@ def export_side_column_blocks(ids_or_file = nil, log_level = 'info', merge_mode:
       unless block
         Rails.logger.warn("SideColumnBlock ID not found in database - skipping (row #{processed_count})")
         error_data = {
-          _sort: "", key: "", id: original_id, link: "", _request: "", block_type: "", content: "", pages: "",
+          _sort: "", key: "", _content: "", id: original_id, link: "", _request: "", block_type: "", content: "",
+          _language: "", _last_updated: "", pages: "",
           status: 'error', changes_made: '',
           error_message: "SideColumnBlock ID not found in database",
           error_trace: '',
@@ -94,11 +95,14 @@ def export_side_column_blocks(ids_or_file = nil, log_level = 'info', merge_mode:
       block_data = {
         _sort: "",
         key: block.key,
+        _content: "",
         id: block.id,  # an integer: the merge with the input CSV matches rows by it
         link: get_block_admin_link(block),
         _request: "",
         block_type: block.block_type,
         content: serialize_content(block),
+        _language: "",
+        _last_updated: "",
         pages: get_block_pages_display(block),
 
         status: 'success',
@@ -116,11 +120,14 @@ def export_side_column_blocks(ids_or_file = nil, log_level = 'info', merge_mode:
       error_data = {
         _sort: "",
         key: block&.key || "",
+        _content: "",
         id: block&.id || original_id,
         link: "",
         _request: "",
         block_type: block&.block_type || "",
         content: "",
+        _language: "",
+        _last_updated: "",
         pages: "",
 
         status: 'unhandled error',
