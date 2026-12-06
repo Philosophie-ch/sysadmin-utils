@@ -72,8 +72,6 @@ def main(csv_file, log_level = 'info')
       id: row['id'] || "",  # page
       published: row['published'] || "",  # page
       hidden: row['hidden'] || "",  # page
-      name: row['name'] || "",  # page
-      pre_headline: row['pre_headline'] || "",  # intro element
       title: row['title'] || "",  # page
       lead_text: row['lead_text'] || "",  # intro element
       embedded_html_base_name: row['embedded_html_base_name'] || "",  # page
@@ -85,9 +83,6 @@ def main(csv_file, log_level = 'info')
       link: row['link'] || "",  # crafted
       _request: row['_request'] || "",
       bibkey: row['bibkey'] || "",
-      how_to_cite: row['how_to_cite'] || "",  # article
-      pure_html_asset: row['pure_html_asset'] || "",  # element
-      pure_pdf_asset: row['pure_pdf_asset'] || "",  # element
       doi: row['doi'] || "",  # article
       _has_doi: row['_has_doi'] || "",
       side_column_blocks: row['side_column_blocks'] || "",
@@ -102,14 +97,6 @@ def main(csv_file, log_level = 'info')
       reply_to_type: row['reply_to_type'] || "",
       replied_by: row['replied_by'] || "",
 
-      tag_page_type: row['tag_page_type'] || "",  # tag
-      tag_media: row['tag_media'] || "",  # tag
-      tag_content_type: row['tag_content_type'] || "",  # tag
-      tag_language: row['tag_language'] || "",  # tag
-      tag_institution: row['tag_institution'] || "",  # tag
-      tag_canton: row['tag_canton'] || "",  # tag
-      tag_project: row['tag_project'] || "",  # tag
-      tag_public: row['tag_public'] || "",  # tag
       tag_references: row['tag_references'] || "",  # tag
       tag_footnotes: row['tag_footnotes'] || "",  # tag
 
@@ -123,7 +110,6 @@ def main(csv_file, log_level = 'info')
       _abstract: row['_abstract'] || "",
 
       assigned_authors: row['assigned_authors'] || "",  # box
-      anon: row['anon'] || "",
 
       intro_image_asset: row['intro_image_asset'] || "",  # element
       _intro_image_caption: row['_intro_image_caption'] || "",
@@ -137,7 +123,6 @@ def main(csv_file, log_level = 'info')
       _attachment_links_assets: row['_attachment_links_assets'] || "",  # element
       attachment_links_portal: row['attachment_links_portal'] || "",  # element
       legacy_blocks_num: row['legacy_blocks_num'] || "",  # read-only
-      has_html_header_tags: row['has_html_header_tags'] || "",  # element
 
       topics_discipline: row['topics_discipline'] || "",  # topics
       topics_focus: row['topics_focus'] || "",  # topics
@@ -212,12 +197,10 @@ def main(csv_file, log_level = 'info')
       # Parsing
       Rails.logger.info("Processing page '#{page_identifier}': Parsing")
       id = subreport[:id].strip
-      name = subreport[:name].strip
       published_raw = subreport[:published].strip.downcase
       published = true ? ['true', 'yes', '1', 'published'].include?(published_raw) : false
       hidden_raw = subreport[:hidden].strip.downcase
       hidden = ['true', 'yes', '1'].include?(hidden_raw)
-      pre_headline = subreport[:pre_headline].strip
       title = subreport[:title].strip
       lead_text = subreport[:lead_text].strip
       html_basename = subreport[:embedded_html_base_name].strip
@@ -226,9 +209,6 @@ def main(csv_file, log_level = 'info')
       # Metadata block
       bibkey = subreport[:bibkey].strip
       bibkey = nil if bibkey.blank?
-
-      # how_to_cite, pure_html_asset and pure_pdf_asset are read-only
-      pure_links_base_url = "https://assets.philosophie.ch/dialectica/"
 
       doi = subreport[:doi].strip
       doi = nil if doi.blank?
@@ -256,14 +236,6 @@ def main(csv_file, log_level = 'info')
       reply_to_type = subreport[:reply_to_type].strip.downcase
       reply_to_type = 'page' if reply_to_type.blank? && replies_to.present?
 
-      tag_page_type = subreport[:tag_page_type].strip
-      tag_media = subreport[:tag_media].strip
-      tag_content_type = subreport[:tag_content_type].strip
-      tag_language = subreport[:tag_language].strip
-      tag_institution = subreport[:tag_institution].strip
-      tag_canton = subreport[:tag_canton].strip
-      tag_project = subreport[:tag_project].strip
-      tag_public = subreport[:tag_public].strip
       tag_references = subreport[:tag_references].strip
       tag_footnotes = subreport[:tag_footnotes].strip
 
@@ -291,7 +263,6 @@ def main(csv_file, log_level = 'info')
 
 
       assigned_authors = subreport[:assigned_authors].strip
-      anon = subreport[:anon].strip
 
       # new asset system
       intro_image_asset = subreport[:intro_image_asset].strip
@@ -437,16 +408,11 @@ def main(csv_file, log_level = 'info')
         old_page_tag_names = page.tag_names
         old_page_tag_columns = tag_array_to_columns(old_page_tag_names)
         old_page_assigned_authors = get_assigned_authors(page)
-        old_anon = get_anon(page)
 
         all_references_urls = get_references_urls(page)
         old_references_asset_url = all_references_urls[:references_url] ? all_references_urls[:references_url].gsub(references_base_url, '') : ''
         old_further_references_asset_url = all_references_urls[:further_references_url] ? all_references_urls[:further_references_url].gsub(references_base_url, '') : ''
         old_ref_bib_keys = get_references_bib_keys(page)
-
-        old_how_to_cite = get_page_how_to_cite(page)
-        old_pure_html_asset = get_pure_asset_from_column(page.pure_html_url, pure_links_base_url)
-        old_pure_pdf_asset = get_pure_asset_from_column(page.pure_pdf_url, pure_links_base_url)
 
         old_side_column_blocks = get_side_column_block_keys(page)
 
@@ -456,8 +422,6 @@ def main(csv_file, log_level = 'info')
           published: get_published(page),
           hidden: get_hidden(page),
           id: page.id,
-          name: page.name,
-          pre_headline: get_pre_headline(page),
           title: page.title,
           lead_text: get_lead_text(page),
           embedded_html_base_name: subreport[:embedded_html_base_name],
@@ -469,9 +433,6 @@ def main(csv_file, log_level = 'info')
           link: subreport[:link],
           _request: subreport[:_request],
           bibkey: page.bibkey || '',
-          how_to_cite: old_how_to_cite,
-          pure_html_asset: old_pure_html_asset,
-          pure_pdf_asset: old_pure_pdf_asset,
           doi: page.doi || '',
           _has_doi: subreport[:_has_doi],
           side_column_blocks: old_side_column_blocks,
@@ -486,14 +447,6 @@ def main(csv_file, log_level = 'info')
           reply_to_type: get_reply_target_type(page),
           replied_by: get_replied_by(page),
 
-          tag_page_type: old_page_tag_columns[:tag_page_type],
-          tag_media: old_page_tag_columns[:tag_media],
-          tag_content_type: old_page_tag_columns[:tag_content_type],
-          tag_language: old_page_tag_columns[:tag_language],
-          tag_institution: old_page_tag_columns[:tag_institution],
-          tag_canton: old_page_tag_columns[:tag_canton],
-          tag_project: old_page_tag_columns[:tag_project],
-          tag_public: old_page_tag_columns[:tag_public],
           tag_references: old_page_tag_columns[:tag_references],
           tag_footnotes: old_page_tag_columns[:tag_footnotes],
 
@@ -507,7 +460,6 @@ def main(csv_file, log_level = 'info')
           _abstract: subreport[:_abstract],
 
           assigned_authors: old_page_assigned_authors,
-          anon: old_anon,
 
           intro_image_asset: subreport[:intro_image_asset],
           _intro_image_caption: subreport[:_intro_image_caption],
@@ -516,7 +468,6 @@ def main(csv_file, log_level = 'info')
           embed_blocks: subreport[:embed_blocks],
           attachment_links_portal: get_attachment_links_portal(page, all_attachments_with_pages),
           legacy_blocks_num: count_legacy_blocks(page),
-          has_html_header_tags: has_html_header_tags(page),
 
           topics_discipline: subreport[:topics_discipline],
           topics_focus: subreport[:topics_focus],
@@ -536,7 +487,7 @@ def main(csv_file, log_level = 'info')
 
       if req == "POST" || req == "UPDATE"
         Rails.logger.info("\t...POST or UPDATE: '#{page_identifier}': Setting attributes")
-        page.name = name
+        page.name = title if req == "POST"  # Alchemy requires a name; the sheet no longer has one
         page.title = title
         page.bibkey = bibkey
         page.doi = doi
@@ -593,14 +544,6 @@ def main(csv_file, log_level = 'info')
 
 
         tag_columns = {
-          tag_page_type: tag_page_type,
-          tag_media: tag_media,
-          tag_content_type: tag_content_type,
-          tag_language: tag_language,
-          tag_institution: tag_institution,
-          tag_canton: tag_canton,
-          tag_project: tag_project,
-          tag_public: tag_public,
           tag_references: tag_references,
           tag_footnotes: tag_footnotes,
         }
@@ -625,12 +568,7 @@ def main(csv_file, log_level = 'info')
 
 
         # Elements need to be set after page creation, in case of POST
-        set_pre_headline(page, pre_headline)
         set_lead_text(page, lead_text)
-
-        if page_layout == 'note'
-          set_anon(page, anon)
-        end
 
         page.save!
 
@@ -856,8 +794,6 @@ def main(csv_file, log_level = 'info')
         id: page.id,
         published: published_status,
         hidden: get_hidden(page),
-        name: page.name,
-        pre_headline: get_pre_headline(page),
         title: page.title,
         lead_text: get_lead_text(page),
         content_languages: page.page_languages.pluck(:language_code).sort.join(', '),
@@ -866,9 +802,6 @@ def main(csv_file, log_level = 'info')
         language_code: page.language_code,
         urlname: page.urlname,
         link: page_link,
-        how_to_cite: get_page_how_to_cite(page),
-        pure_html_asset: get_pure_asset_from_column(page.pure_html_url, pure_links_base_url),
-        pure_pdf_asset: get_pure_asset_from_column(page.pure_pdf_url, pure_links_base_url),
         created_at: get_created_at(page),
         presented_entity_type: page.presented_entity_type || '',
         presentation_of: page.presented_entity_identifier || '',
@@ -880,19 +813,10 @@ def main(csv_file, log_level = 'info')
         reply_to_type: get_reply_target_type(page),
         replied_by: get_replied_by(page),
 
-        tag_page_type: tags_to_cols[:tag_page_type],
-        tag_media: tags_to_cols[:tag_media],
-        tag_content_type: tags_to_cols[:tag_content_type],
-        tag_language: tags_to_cols[:tag_language],
-        tag_institution: tags_to_cols[:tag_institution],
-        tag_canton: tags_to_cols[:tag_canton],
-        tag_project: tags_to_cols[:tag_project],
-        tag_public: tags_to_cols[:tag_public],
         tag_references: tags_to_cols[:tag_references],
         tag_footnotes: tags_to_cols[:tag_footnotes],
         ref_bib_keys: get_references_bib_keys(page),
         assigned_authors: get_assigned_authors(page),
-        anon: get_anon(page),
 
         intro_image_asset: get_asset_names(page, "intro", ELEMENT_NAME_AND_URL_FIELD_MAP[:"intro"]),
         **get_media_columns(page),
@@ -900,7 +824,6 @@ def main(csv_file, log_level = 'info')
         embed_blocks: has_embed_blocks(page),
         attachment_links_portal: get_attachment_links_portal(page, all_attachments_with_pages),
         legacy_blocks_num: count_legacy_blocks(page),
-        has_html_header_tags: has_html_header_tags(page),
         topics_discipline: topics_hashmap[:discipline],
         topics_focus: topics_hashmap[:focus],
         topics_badge: topics_hashmap[:badge],
