@@ -259,6 +259,9 @@ CSV-driven CRUD by `key` for `PageTranslationGroup` (UPDATE with a new key renam
 
 **Output**: report on stdout and `portal-tasks-reports/YYMMDD_cols_report.txt` / `.csv`. It checks each tab against its CRUD script and the `export_*.rb` / `swap_webp_*.rb` scripts of that tab, tabs that share scripts against each other, and reports missing columns, extra columns, empty headers, duplicate keys and order differences. Runs with plain `ruby` or as a normal task with `rails runner` (then it uses the app's language list). The tab to script mapping is at the top of the file.
 
+#### non_staff_changes.rb
+**Purpose**: Weekly check of what users, editors and admins changed in the portal outside the sheets (profiles, pages, events), so the staff see it before their sheet rows go stale. Read-only. Run through the local `non-staff-changes.py` wrapper (next to `push-tasks.sh`), whose docstring says how to use it; it writes the `portal_changes` and `portal_changes_date` columns to paste into the sheets.
+
 #### links.rb
 **Purpose**: Extract and validate all links from pages
 

@@ -865,6 +865,8 @@ def build_error_profile_data(user, error_message, error_trace = "")
     sign_in_count: "",
     confirmed_at: "",
     potential_duplicates: "",
+    portal_changes: "",
+    portal_changes_date: "",
 
     status: 'unhandled error',
     changes_made: '',

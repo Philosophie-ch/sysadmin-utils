@@ -282,6 +282,8 @@ def build_profile_report_row(user, user_articles_map, result_order)
     sign_in_count: user.sign_in_count,
     confirmed_at: user.profile.confirmed_at,
     potential_duplicates: potential_duplicates,
+    portal_changes: '',
+    portal_changes_date: '',
 
     status: '',
     changes_made: '',

@@ -131,6 +131,8 @@ def main(csv_file, log_level = 'info')
       sign_in_count: row["sign_in_count"] || "",
       confirmed_at: row["confirmed_at"] || "",
       potential_duplicates: row["potential_duplicates"] || "",
+      portal_changes: row["portal_changes"] || "",  # sheet only, passed through
+      portal_changes_date: row["portal_changes_date"] || "",  # sheet only, passed through
 
       status: '',
       changes_made: '',
@@ -427,6 +429,8 @@ def main(csv_file, log_level = 'info')
           last_sign_in_at: user.last_sign_in_at,
           sign_in_count: user.sign_in_count,
           confirmed_at: user.profile.confirmed_at,
+          portal_changes: subreport[:portal_changes],
+          portal_changes_date: subreport[:portal_changes_date],
         }
       end
 

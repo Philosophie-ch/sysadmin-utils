@@ -130,6 +130,8 @@ def main(csv_file, log_level = 'info')
       topics_structural: row['topics_structural'] || "",  # topics
 
       aside_column_content: row['aside_column_content'] || "",
+      portal_changes: row['portal_changes'] || "",  # sheet only, passed through
+      portal_changes_date: row['portal_changes_date'] || "",  # sheet only, passed through
       status: '',
       changes_made: '',
       error_message: '',
@@ -475,6 +477,8 @@ def main(csv_file, log_level = 'info')
           topics_structural: subreport[:topics_structural],
 
           aside_column_content: has_aside_column_content(page),
+          portal_changes: subreport[:portal_changes],
+          portal_changes_date: subreport[:portal_changes_date],
           status: '',
           changes_made: '',
           error_message: '',

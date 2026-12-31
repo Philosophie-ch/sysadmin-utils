@@ -39,7 +39,7 @@ def generate_csv_report(report)
   base_folder = 'portal-tasks-reports'
   FileUtils.mkdir_p(base_folder) unless Dir.exist?(base_folder)
 
-  file_name = "#{base_folder}/#{Time.now.strftime('%y%m%d')}_events_report.csv"
+  file_name = "#{base_folder}/#{Time.now.strftime('%y%m%d')}_#{REPORT_NAME}_report.csv"
 
   begin
     File.write(file_name, csv_string)
@@ -171,10 +171,14 @@ end
 ############
 
 report = []
-events_rows = CSV.read("portal-tasks/events.csv", col_sep: ',', headers: true)
+# An optional second argument reads another CSV (the non-staff-changes check passes its GET list); the report is
+# then named after that file.
+EVENTS_CSV = ARGV[1] || "portal-tasks/events.csv"
+REPORT_NAME = ARGV[1] ? File.basename(ARGV[1], '.csv') : 'events'
+events_rows = CSV.read(EVENTS_CSV, col_sep: ',', headers: true)
 abort_on_duplicate_ids!(events_rows.map { |row| row["id"] })
 progress = Progress.new("events", events_rows.size)
-CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
+CSV.foreach(EVENTS_CSV, col_sep: ',', headers: true) do |row|
 
   subreport = {
     _request: row["_request"] || '',
@@ -192,6 +196,8 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
     last_updated: row["last_updated"] || '',  # read-only
     last_updater: row["last_updater"] || '',  # read-only; the portal does not store it yet
     event_node_page: row["event_node_page"] || '',
+    portal_changes: row["portal_changes"] || '',  # sheet only, passed through
+    portal_changes_date: row["portal_changes_date"] || '',  # sheet only, passed through
 
     status: '',
     changes_made: '',
@@ -398,6 +404,8 @@ CSV.foreach("portal-tasks/events.csv", col_sep: ',', headers: true) do |row|
         last_updated: event_last_updated(event),
         last_updater: '',
         event_node_page: event_node_page_url(event),
+        portal_changes: subreport[:portal_changes],
+        portal_changes_date: subreport[:portal_changes_date],
 
         status: subreport[:status],
         changes_made: subreport[:changes_made],
