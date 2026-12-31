@@ -209,6 +209,8 @@ def export_profiles(ids_or_file = nil, log_level = 'info', merge_mode: false)
         sign_in_count: user.sign_in_count,
         confirmed_at: user.profile.confirmed_at,
         potential_duplicates: potential_duplicates,
+        portal_changes: "",
+        portal_changes_date: "",
 
         status: 'success',
         changes_made: '',

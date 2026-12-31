@@ -184,6 +184,9 @@ module ExportUtils
     # Add all columns starting with "_" (skip nil/blank headers)
     preserved += input_headers.select { |h| h && h.is_a?(String) && h.start_with?('_') }
 
+    # Notes of the weekly non-staff-changes check live only in the sheet
+    preserved += %w[portal_changes portal_changes_date] & input_headers
+
     # Add known exceptions for this entity type
     if exceptions.key?(entity_type)
       preserved += exceptions[entity_type]

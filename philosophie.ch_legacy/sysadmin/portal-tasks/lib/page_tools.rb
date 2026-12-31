@@ -1711,7 +1711,7 @@ PAGE_REPORT_COLUMNS = %i[
   _depends_on _link _abstract assigned_authors intro_image_asset
   _intro_image_caption audio_assets video_assets pdf_assets picture_assets text_and_picture_assets embed_blocks
   _attachment_links_assets attachment_links_portal legacy_blocks_num topics_discipline topics_focus topics_badge
-  topics_structural aside_column_content status changes_made error_message error_trace
+  topics_structural aside_column_content portal_changes portal_changes_date status changes_made error_message error_trace
   original_order result_order
 ].freeze
 

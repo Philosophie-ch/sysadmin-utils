@@ -12,6 +12,7 @@ secrets
 **_ids.txt
 **/data
 **/smoke-snapshots/
+**/non-staff-changes/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
