@@ -254,6 +254,30 @@ def fetch_with_redirect(url, limit = 20)
 end
 
 
+# The assets server refuses requests for a while after too many of them.
+# A missing file answers 404, so it is reported at once, without waiting.
+REFUSED_CODES = ['403', '429', '503'].freeze unless defined?(REFUSED_CODES)
+SECONDS_BETWEEN_RETRIES = 60 unless defined?(SECONDS_BETWEEN_RETRIES)
+MAX_RETRIES_PER_RUN = 20 unless defined?(MAX_RETRIES_PER_RUN)
+
+$resolved_asset_urls = {}
+$asset_retries_left = MAX_RETRIES_PER_RUN
+
+# Like fetch_with_redirect, but waits and tries again when the server refuses.
+# The retries are shared by the whole run, so that a run cannot wait forever.
+def fetch_with_retries(url)
+  fetch_with_redirect(url)
+rescue Net::ProtocolError => e
+  code = e.respond_to?(:response) ? e.response&.code.to_s : ''
+  raise unless REFUSED_CODES.include?(code) && $asset_retries_left > 0
+
+  $asset_retries_left -= 1
+  Rails.logger.warn("Assets server answered #{code}. Waiting #{SECONDS_BETWEEN_RETRIES} seconds, #{$asset_retries_left} retries left.")
+  sleep(SECONDS_BETWEEN_RETRIES)
+  retry
+end
+
+
 def check_asset_urls_resolve(processed_urls, asset_type: nil)
   report = {
     status: 'not started',
@@ -273,6 +297,11 @@ def check_asset_urls_resolve(processed_urls, asset_type: nil)
           next
         end
 
+        # Logos and issue PDFs repeat in many rows: check each file once per run
+        if $resolved_asset_urls[[url, asset_type]]
+          next
+        end
+
         # Use AssetUrlService.generate() which:
         # - Returns signed URL for assets.philosophie.ch URLs (handles 403 auth)
         # - Passes through external URLs unchanged
@@ -282,9 +311,11 @@ def check_asset_urls_resolve(processed_urls, asset_type: nil)
         generate_opts[:asset_type] = asset_type if asset_type
         url_to_check = AssetUrlService.generate(url, **generate_opts) || url
 
-        response = fetch_with_redirect(url_to_check)
+        response = fetch_with_retries(url_to_check)
 
-        unless response.is_a?(Net::HTTPSuccess)
+        if response.is_a?(Net::HTTPSuccess)
+          $resolved_asset_urls[[url, asset_type]] = true
+        else
           error_urls << url  # Report original URL, not signed one
         end
 
